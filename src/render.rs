@@ -42,31 +42,35 @@ pub fn render_and_save(f: &(dyn Field + Sync), filename: &str, res: f64) -> Resu
 
     let result = render(f, res, DEFAULT_MIN_VAL, DEFAULT_MAX_VAL, DEFAULT_EVAL_LIMIT)?;
     log(t0.elapsed().as_secs_f64(), "meshing done");
-    report(&result.summary);
 
     let lower = filename.to_ascii_lowercase();
-    if lower.ends_with(".obj") {
+    let (_, triangles_written) = if lower.ends_with(".obj") {
         let base = &filename[..filename.len() - 4];
         let tris = write_obj(base, &result.vertices, &result.groups)?;
         log(
             t0.elapsed().as_secs_f64(),
-            &format!("wrote {base}.obj (+ .mtl), {tris} triangles"),
+            &format!("wrote {base}.obj (+ .mtl)"),
         );
+        ("obj", tris)
     } else {
         let stem = filename.strip_suffix(".stl").unwrap_or(filename);
         let out = format!("{stem}.stl");
         let tris = write_stl(&out, &result.vertices, &result.polygons)?;
-        log(
-            t0.elapsed().as_secs_f64(),
-            &format!("wrote {out}, {tris} triangles"),
-        );
-    }
+        log(t0.elapsed().as_secs_f64(), &format!("wrote {out}"));
+        ("stl", tris)
+    };
+    report(&result.summary, triangles_written);
     log(t0.elapsed().as_secs_f64(), "Done.");
     Ok(result.summary)
 }
 
 /// Print the summary counters in the column layout of the original.
-pub fn report(summary: &Summary) {
+///
+/// `triangles_written` extends the original's counter set: the mesh's
+/// polygon count alone doesn't tell how many triangles the file actually
+/// carries (fan triangulation splits n-gons), and the value belongs with
+/// the other statistics rather than appended to a file-path log line.
+pub fn report(summary: &Summary, triangles_written: usize) {
     let rows = [
         ("cubes", summary.cubes),
         ("materials", summary.materials),
@@ -76,6 +80,7 @@ pub fn report(summary: &Summary) {
         ("filtered cubes", summary.filtered_cubes),
         ("polygons", summary.polygons),
         ("repaired polygons", summary.repaired_polygons),
+        ("triangles written", triangles_written),
     ];
     for (k, v) in rows {
         println!("{k:>36}{v:>28}");

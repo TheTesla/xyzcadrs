@@ -66,17 +66,19 @@ fn main() {
             let t0 = Instant::now();
             match render(&field, res, -1000.0, 1000.0, 50_000_000) {
                 Ok(mesh) => {
-                    report(&mesh.summary);
                     let result = if out.to_ascii_lowercase().ends_with(".obj") {
                         let base = out.trim_end_matches(".obj").trim_end_matches(".OBJ");
-                        write_obj(base, &mesh.vertices, &mesh.groups)
-                            .map(|n| format!("{} ({} triangles)", out, n))
+                        write_obj(base, &mesh.vertices, &mesh.groups).map(|n| (out.clone(), n))
                     } else {
                         xyzcadrs::export::write_stl(&out, &mesh.vertices, &mesh.polygons)
-                            .map(|n| format!("{out} ({n} triangles)"))
+                            .map(|n| (out.clone(), n))
                     };
                     match result {
-                        Ok(msg) => println!("wrote {msg} in {:.2?}", t0.elapsed()),
+                        Ok((path, triangles_written)) => {
+                            println!("[{:9.4}] wrote {path}", t0.elapsed().as_secs_f64());
+                            report(&mesh.summary, triangles_written);
+                            println!("[{:9.4}] Done.", t0.elapsed().as_secs_f64());
+                        }
                         Err(e) => {
                             eprintln!("export failed: {e}");
                             std::process::exit(1);

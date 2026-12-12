@@ -178,7 +178,7 @@ fn render_and_save(
             log(
                 t0,
                 log_offset,
-                &format!("wrote {base}.obj (+ .mtl), {written} triangles"),
+                &format!("wrote {base}.obj (+ .mtl)"),
             );
             written
         } else {
@@ -186,10 +186,10 @@ fn render_and_save(
             let out = format!("{stem}.stl");
             let written = xyzcadrs::export::write_stl(&out, &mesh.vertices, &mesh.polygons)
                 .map_err(|e| PyValueError::new_err(e.to_string()))?;
-            log(t0, log_offset, &format!("wrote {out}, {written} triangles"));
+            log(t0, log_offset, &format!("wrote {out}"));
             written
         };
-        xyzcadrs::render::report(&mesh.summary);
+        xyzcadrs::render::report(&mesh.summary, written);
         log(t0, log_offset, "Done.");
         Ok((mesh, written))
     })?;

@@ -118,10 +118,10 @@ def render_to_blender(field, res, params=(), *, name="xyzcadrs_mesh",
     )
     print(
         f"[{time.perf_counter() - t0:9.4f}] "
-        f"created {len(objects)} Blender object(s), "
-        f"{sum(len(g['polygons']) for g in mesh['groups'])} polygons",
+        f"created {len(objects)} Blender object(s): statistics follow",
         flush=True,
     )
+    _report(mesh, len(objects))
     return objects
 
 
@@ -156,3 +156,22 @@ def _preview_color(material_id, bpy):
             0.5 * bit(2) + 0.25 * bit(5) + 0.125 * bit(8),
         )
     return (*rgb, 1.0)
+
+
+def _report(mesh, objects_created):
+    """Statistics table in the original's column layout (shared with the
+    Rust/CLI front end), so every front end reports identically."""
+    s = mesh["summary"]
+    rows = [
+        ("cubes", s["cubes"]),
+        ("materials", s["materials"]),
+        ("cube points", s["cube_points"]),
+        ("cube edges", s["cube_edges"]),
+        ("surface points", s["surface_points"]),
+        ("filtered cubes", s["filtered_cubes"]),
+        ("polygons", s["polygons"]),
+        ("repaired polygons", s["repaired_polygons"]),
+        ("blender objects created", objects_created),
+    ]
+    for key, value in rows:
+        print(f"{key:>36}{value:>28}")
