@@ -589,14 +589,21 @@ impl Screen<'_> {
 
     /// Follow a mirrored ray until it runs behind something visible.
     fn trace(&self, from: [f64; 3], dir: [f64; 3]) -> Option<usize> {
+        // The normal of the mirror, which must not reflect itself.
+        let n = unit(sub(dir, unit(from)));
         let (mut near, mut far) = (0.0, from[2] * 0.004);
         for _ in 0..48 {
-            let (_, seen) = self.at(add(from, scale(dir, far)))?;
-            let behind = from[2] + dir[2] * far - seen;
-            if behind > 0.002 * seen {
-                // Passing far behind an object is not a hit.
+            let q = add(from, scale(dir, far));
+            let (_, seen) = self.at(q)?;
+            let behind = q[2] - seen;
+            // Height of the visible point above the mirror, at least a pixel.
+            let height = dot(sub(scale(q, seen / q[2]), from), n);
+            if behind > 0.002 * seen && height > seen / self.focal {
+                // Passing far behind an object is not a hit, go on behind it.
                 if behind > 2.0 * (far - near) + 0.01 * seen {
-                    return None;
+                    near = far;
+                    far *= 1.22;
+                    continue;
                 }
                 for _ in 0..6 {
                     let mid = 0.5 * (near + far);
@@ -1048,6 +1055,40 @@ mod tests {
             ..style
         };
         assert!(rasterize(None, &cam, &[], &bad).is_err());
+    }
+
+    #[test]
+    fn reflections_continue_behind_objects() {
+        // A mirror floor with a green wall behind it, and a pole in front.
+        let draw = |pole: bool| {
+            let f = |p: [f64; 3]| {
+                let [x, y, z] = p;
+                let floor = z.abs() < 1.0 && x.abs() < 40.0 && y.abs() < 40.0;
+                let wall = (-40.0..-36.0).contains(&x) && y.abs() < 40.0 && z.abs() < 30.0;
+                let post = pole && (x - 20.0).hypot(y) < 1.5 && (0.0..30.0).contains(&z);
+                match (wall, post, floor) {
+                    (true, ..) => 2,
+                    (_, true, _) => 3,
+                    (.., true) => 1,
+                    _ => 0,
+                }
+            };
+            let mesh = render_fixed_lattice(&f, 1.0, -100.0, 100.0, 0, None).unwrap();
+            let style = Style {
+                gloss: vec![(1, 1.0)],
+                colors: vec![(1, [0.0; 3]), (2, [0.0, 1.0, 0.0]), (3, [1.0, 0.0, 0.0])],
+                ..style()
+            };
+            let cam = Camera::look_at([80.0, 0.0, 12.0], [0.0, 0.0, 6.0]).with_fov(40.0);
+            rasterize(Some(&mesh), &cam, &[Light::ambient(1.0)], &style).unwrap()
+        };
+        let (free, pole) = (draw(false), draw(true));
+        // Next to the pole the wall is mirrored as without it.
+        for x in [40, 44, 56, 60] {
+            let (a, b) = (free.pixel(x, 60), pole.pixel(x, 60));
+            assert!(a[1] > a[2] + 20, "mirrored wall {a:?}");
+            assert!(a[1].abs_diff(b[1]) < 12, "{x}: {a:?} {b:?}");
+        }
     }
 
     #[test]
