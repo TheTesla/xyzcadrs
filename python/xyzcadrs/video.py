@@ -162,6 +162,7 @@ def _scene(camera, lights, t):
 
 
 def _options(fps, size, samples, background, colors, crease_angle, shadow_map,
+                       sky, gloss, occlusion, still,
              min_val, max_val, eval_limit, parallel=0, ffmpeg=None):
     width, height = size
     return {
@@ -173,6 +174,10 @@ def _options(fps, size, samples, background, colors, crease_angle, shadow_map,
         "colors": [(m, _vec3(c)) for m, c in (colors or {}).items()],
         "crease_angle": crease_angle,
         "shadow_map": shadow_map,
+        "sky": None if sky is None else _vec3(sky),
+        "gloss": list((gloss or {}).items()),
+        "occlusion": occlusion,
+        "still": list(still),
         "min_val": min_val,
         "max_val": max_val,
         "eval_limit": eval_limit,
@@ -199,6 +204,10 @@ def render_video(
     colors=None,
     crease_angle=30.0,
     shadow_map=2048,
+    sky=None,
+    gloss=None,
+    occlusion=0.0,
+    still=(),
     min_val=-1000.0,
     max_val=1000.0,
     eval_limit=1_000_000_000,
@@ -230,6 +239,13 @@ def render_video(
       lies in air, bounds that fit the part tightly speed up every frame.
     * ``shadow_map`` -- size of the shadow maps in pixels; each spans the whole
       scene, large scenes need more for sharp shadows
+    * ``still`` -- numbers of the parts that never change; a video meshes
+      them only once
+    * ``sky`` -- color straight up; ``background`` is then the horizon
+    * ``gloss`` -- dict from material id to gloss (0 matt .. 1), glossy
+      materials mirror the sky
+    * ``occlusion`` -- darkens folds and corners narrower than about this
+      distance (mm)
     * ``inside`` -- function ``inside(t)`` returning a list with a point inside
       each part. Replaces the search for the surface, which is much faster.
     * ``parallel`` -- frames computed at once, 0 = one per CPU thread; fewer
@@ -251,6 +267,7 @@ def render_video(
     per_unit = fps if time_unit == "seconds" else 1.0
     times = [i / per_unit for i in range(frames)]
     options = _options(fps, size, samples, background, colors, crease_angle, shadow_map,
+                       sky, gloss, occlusion, still,
                        min_val, max_val, eval_limit, parallel, ffmpeg)
     parts, options["part_res"] = _adapt_parts(field, params, res)
     options["parts"] = len(parts)
@@ -282,6 +299,10 @@ def render_frame(
     colors=None,
     crease_angle=30.0,
     shadow_map=2048,
+    sky=None,
+    gloss=None,
+    occlusion=0.0,
+    still=(),
     min_val=-1000.0,
     max_val=1000.0,
     eval_limit=1_000_000_000,
@@ -289,6 +310,7 @@ def render_frame(
     """Render the single image at time ``t`` to a PNG file, e.g. as a preview.
     Arguments as in :func:`render_video`; no ffmpeg needed."""
     options = _options(1.0, size, samples, background, colors, crease_angle, shadow_map,
+                       sky, gloss, occlusion, still,
                        min_val, max_val, eval_limit)
     t = float(t)
     cam, lamps = _scene(camera, lights, t)

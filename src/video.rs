@@ -99,6 +99,9 @@ pub struct VideoOptions {
     /// which is much faster. Where the point turns out not to lie in
     /// material, the part is searched as usual.
     pub inside: Option<Inside>,
+    /// Parts that never change, e.g. the scenery. They are meshed only once
+    /// per video, as in frame 0.
+    pub still: Vec<usize>,
     /// Image size, antialiasing and colors.
     pub style: Style,
     /// Search volume for the surface, see [`crate::render()`]. The search
@@ -126,6 +129,7 @@ impl Default for VideoOptions {
             res: 0.5,
             part_res: Vec::new(),
             inside: None,
+            still: Vec::new(),
             style: Style::default(),
             min_val: DEFAULT_MIN_VAL,
             max_val: DEFAULT_MAX_VAL,
@@ -161,6 +165,12 @@ impl VideoOptions {
         if self.parts == 0 {
             return Err(Error::InvalidVideo("a scene needs at least 1 part".into()));
         }
+        if let Some(part) = self.still.iter().find(|&&p| p >= self.parts) {
+            return Err(Error::InvalidVideo(format!(
+                "still part {part} does not exist, the scene has {} parts",
+                self.parts
+            )));
+        }
         self.style.check()
     }
 }
@@ -192,7 +202,26 @@ pub fn render_frame(
     options: &VideoOptions,
 ) -> Result<Image> {
     options.check()?;
-    draw(field, camera, lights, frame, options).map(|(img, _)| img)
+    let still = vec![None; options.parts];
+    draw(field, camera, lights, frame, options, &still).map(|(img, _)| img)
+}
+
+/// Mesh one part; `None` if it is not in the scene.
+fn mesh_part(
+    field: &dyn TimeField,
+    frame: Frame,
+    part: usize,
+    o: &VideoOptions,
+) -> Result<Option<MeshResult>> {
+    let frame = Frame { part, ..frame };
+    let f = |p: [f64; 3]| field(p, frame);
+    let res = *o.part_res.get(part).unwrap_or(&o.res);
+    let inside = o.inside.as_ref().map(|i| (i.0)(frame));
+    match render_fixed_lattice(&f, res, o.min_val, o.max_val, o.eval_limit, inside) {
+        Ok(m) => Ok(Some(m)),
+        Err(Error::NoSolidFound { .. }) => Ok(None),
+        Err(e) => Err(e),
+    }
 }
 
 /// Add the material groups of `part` to `scene`, which is only drawn: the
@@ -206,27 +235,26 @@ fn append(scene: &mut MeshResult, part: MeshResult) {
     }
 }
 
-/// The image of a frame and whether it is empty.
+/// The image of a frame and whether it is empty. `still` holds the meshes of
+/// the parts that are already known.
 fn draw(
     field: &dyn TimeField,
     camera: &dyn CameraFn,
     lights: &dyn LightsFn,
     frame: Frame,
     o: &VideoOptions,
+    still: &[Option<Option<MeshResult>>],
 ) -> Result<(Image, bool)> {
     let mut mesh: Option<MeshResult> = None;
-    for part in 0..o.parts {
-        let frame = Frame { part, ..frame };
-        let f = |p: [f64; 3]| field(p, frame);
-        let res = *o.part_res.get(part).unwrap_or(&o.res);
-        let inside = o.inside.as_ref().map(|i| (i.0)(frame));
-        match render_fixed_lattice(&f, res, o.min_val, o.max_val, o.eval_limit, inside) {
-            Ok(m) => match &mut mesh {
-                Some(scene) => append(scene, m),
-                None => mesh = Some(m),
-            },
-            Err(Error::NoSolidFound { .. }) => {} // part not in the scene
-            Err(e) => return Err(e),
+    for (part, known) in still.iter().enumerate() {
+        let next = match known {
+            Some(known) => known.clone(),
+            None => mesh_part(field, frame, part, o)?,
+        };
+        match (&mut mesh, next) {
+            (Some(scene), Some(m)) => append(scene, m),
+            (None, next) => mesh = next,
+            (_, None) => {}
         }
     }
     let img = rasterize(mesh.as_ref(), &camera(frame), &lights(frame), &o.style)?;
@@ -299,12 +327,19 @@ pub fn render_video_with(
             if !progress(0) {
                 return Err(Error::Cancelled);
             }
+            let still = (0..options.parts)
+                .into_par_iter()
+                .map(|part| match options.still.contains(&part) {
+                    true => mesh_part(field, options.frame(0), part, options).map(Some),
+                    false => Ok(None),
+                })
+                .collect::<Result<Vec<_>>>()?;
             while done < options.frames {
                 let end = (done + batch).min(options.frames);
                 let drawn: Vec<(Image, bool)> = (done..end)
                     .into_par_iter()
                     .with_max_len(1)
-                    .map(|i| draw(field, camera, lights, options.frame(i), options))
+                    .map(|i| draw(field, camera, lights, options.frame(i), options, &still))
                     .collect::<Result<_>>()?;
                 empty += drawn.iter().filter(|(_, e)| *e).count();
                 let images = drawn.into_iter().map(|(img, _)| img).collect();

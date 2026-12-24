@@ -189,6 +189,16 @@ pub struct Style {
     /// Edge length of the shadow maps in pixels. Each map spans the whole
     /// scene, larger scenes need more for sharp shadows.
     pub shadow_map: u32,
+    /// Sky color straight up; the background then blends from `background`
+    /// at the horizon to this color (z is up).
+    pub sky: Option<[f64; 3]>,
+    /// Gloss by material id: 0 = matt, 1 = like wet lacquer. Glossy materials
+    /// reflect the sky, above 0.8 also the objects visible in the picture.
+    /// Materials not listed have a faint highlight only.
+    pub gloss: Vec<(u8, f64)>,
+    /// Darken ambient light in folds and corners that are narrower than about
+    /// this distance in mm; 0 = off.
+    pub occlusion: f64,
 }
 
 impl Default for Style {
@@ -201,6 +211,9 @@ impl Default for Style {
             colors: Vec::new(),
             crease_angle: 30.0,
             shadow_map: 2048,
+            sky: None,
+            gloss: Vec::new(),
+            occlusion: 0.0,
         }
     }
 }
@@ -228,8 +241,17 @@ impl Style {
                 self.shadow_map
             ));
         }
+        if !(self.occlusion >= 0.0 && self.occlusion.is_finite()) {
+            return bad(format!(
+                "occlusion distance must not be negative, got {}",
+                self.occlusion
+            ));
+        }
+        if let Some((m, g)) = self.gloss.iter().find(|(_, g)| !(0.0..=1.0).contains(g)) {
+            return bad(format!("gloss must be 0..=1, got {g} for material {m}"));
+        }
         let colors = self.colors.iter().map(|(_, c)| c);
-        for c in colors.chain([&self.background]) {
+        for c in colors.chain([&self.background]).chain(&self.sky) {
             if !c.iter().all(|v| (0.0..=1.0).contains(v)) {
                 return bad(format!("color components must be 0..=1, got {c:?}"));
             }
@@ -356,13 +378,15 @@ pub fn rasterize(
         light.check()?;
     }
     let mut tris: Vec<[u32; 3]> = Vec::new();
-    let mut albedo: Vec<([f64; 3], usize)> = Vec::new(); // color, end index
+    // Color, gloss and end index per group.
+    let mut albedo: Vec<([f64; 3], Option<f64>, usize)> = Vec::new();
     if let Some(mesh) = mesh {
         for (m, polys) in &mesh.groups {
             tris.extend(polygons_to_triangles(polys));
             let custom = style.colors.iter().rev().find(|(id, _)| id == m);
             let color = custom.map_or_else(|| gen_color(*m), |&(_, c)| c);
-            albedo.push((color.map(to_linear), tris.len()));
+            let gloss = style.gloss.iter().rev().find(|(id, _)| id == m);
+            albedo.push((color.map(to_linear), gloss.map(|g| g.1), tris.len()));
         }
     }
     let verts: &[[f64; 3]] = mesh.map_or(&[], |m| &m.vertices);
@@ -410,7 +434,31 @@ pub fn rasterize(
         })
         .collect();
     let normals = corner_normals(verts.len(), &tris, &face, style.crease_angle);
-    let background = style.background.map(to_linear);
+    let horizon = style.background.map(to_linear);
+    let zenith = style.sky.map_or(horizon, |c| c.map(to_linear));
+    let sky = |dir: [f64; 3]| {
+        let up = (dir[2].max(0.0) * 1.6).min(1.0).sqrt();
+        add(scale(horizon, 1.0 - up), scale(zenith, up))
+    };
+    // Sky as seen in a surface: darker below the horizon.
+    let mirrored_sky = |dir: [f64; 3]| {
+        let below = (1.0 + 2.0 * dir[2].min(0.0)).max(0.3);
+        scale(sky(dir), below)
+    };
+    let screen = Screen {
+        w,
+        h,
+        center: [cx, cy],
+        focal,
+        depth: &depth,
+    };
+    let open = (style.occlusion > 0.0).then(|| {
+        let normal = |idx: usize| {
+            let n = unit(face[nearest[idx] as usize]);
+            basis.map(|axis| dot(axis, n))
+        };
+        screen.openness(ss, style.occlusion, normal)
+    });
     let shadows: Vec<Option<ShadowMap>> = lights
         .iter()
         .map(|light| match light.kind {
@@ -421,11 +469,11 @@ pub fn rasterize(
         })
         .collect();
 
-    let shade = |idx: usize| -> [f64; 3] {
+    // Color of a sample; `mirror` returns what is seen in a glossy surface
+    // from a position in a direction.
+    type Mirror<'a> = &'a dyn Fn([f64; 3], [f64; 3], f64) -> [f64; 3];
+    let color_of = |idx: usize, mirror: Mirror| -> [f64; 3] {
         let i = nearest[idx] as usize;
-        if nearest[idx] == u32::MAX {
-            return background;
-        }
         let (x, y) = ((idx % w) as f64 + 0.5, (idx / w) as f64 + 0.5);
         let ray = add(
             basis[2],
@@ -434,6 +482,9 @@ pub fn rasterize(
                 scale(basis[1], (cy - y) / focal),
             ),
         );
+        if nearest[idx] == u32::MAX {
+            return sky(unit(ray));
+        }
         let [a, b, c] = tris[i].map(|v| verts[v as usize]);
         let bary = intersect(camera.position, ray, a, b, c);
         let blend = |p: [[f64; 3]; 3]| {
@@ -449,13 +500,23 @@ pub fn rasterize(
         if dot(face[i], ray) > 0.0 {
             n = scale(n, -1.0);
         }
-        let color = albedo[albedo.partition_point(|&(_, end)| end <= i)].0;
+        let (color, gloss, _) = albedo[albedo.partition_point(|&(_, _, end)| end <= i)];
+        let open = open.as_ref().map_or(1.0, |open| {
+            f64::from(open[idx / w / ss * style.width as usize + idx % w / ss])
+        });
         let mut out = [0.0; 3];
+        if let Some(gloss) = gloss.filter(|g| *g > 0.0) {
+            // Reflection, stronger at grazing angles (Schlick).
+            let cos = dot(n, to_eye).clamp(0.0, 1.0);
+            let mirrored = sub(scale(n, 2.0 * dot(n, to_eye)), to_eye);
+            let strength = gloss * open * (0.04 + 0.96 * (1.0 - cos).powi(5));
+            out = scale(mirror(pos, mirrored, gloss), strength);
+        }
         for (light, shadow) in lights.iter().zip(&shadows) {
             let (mut diffuse, mut specular) = match light.kind {
-                LightKind::Ambient => (1.0, 0.0),
-                LightKind::Directional(d) => reflect(n, to_eye, unit(scale(d, -1.0))),
-                LightKind::Point(p) => reflect(n, to_eye, unit(sub(p, pos))),
+                LightKind::Ambient => (open, 0.0),
+                LightKind::Directional(d) => reflect(n, to_eye, unit(scale(d, -1.0)), gloss),
+                LightKind::Point(p) => reflect(n, to_eye, unit(sub(p, pos)), gloss),
             };
             if let (Some(map), true) = (shadow, diffuse > 0.0) {
                 let lit = map.lit(pos, n);
@@ -467,6 +528,19 @@ pub fn rasterize(
             }
         }
         out.map(|c| c.min(1.0))
+    };
+    let sky_only = |_, dir, _| mirrored_sky(dir);
+    let shade = |idx: usize| {
+        color_of(idx, &|pos, dir, gloss| {
+            let view = |v: [f64; 3]| basis.map(|axis| dot(axis, v));
+            let hit = (gloss > 0.8)
+                .then(|| screen.trace(view(sub(pos, camera.position)), view(dir)))
+                .flatten();
+            match hit {
+                Some(seen) => color_of(seen, &sky_only),
+                None => mirrored_sky(dir),
+            }
+        })
     };
 
     let mut rgb = Vec::with_capacity(style.width as usize * style.height as usize * 3);
@@ -486,6 +560,148 @@ pub fn rasterize(
         height: style.height,
         rgb,
     })
+}
+
+/// Visible depths in view space, for effects that need the neighbourhood.
+struct Screen<'a> {
+    w: usize,
+    h: usize,
+    center: [f64; 2],
+    focal: f64,
+    /// 1/z per sample, 0 = background.
+    depth: &'a [f32],
+}
+
+impl Screen<'_> {
+    /// Sample and depth at a view space position, if in the picture.
+    fn at(&self, q: [f64; 3]) -> Option<(usize, f64)> {
+        if q[2] <= 1e-3 {
+            return None;
+        }
+        let x = self.center[0] + q[0] / q[2] * self.focal;
+        let y = self.center[1] - q[1] / q[2] * self.focal;
+        if x < 0.0 || y < 0.0 || x >= self.w as f64 || y >= self.h as f64 {
+            return None;
+        }
+        let idx = y as usize * self.w + x as usize;
+        Some((idx, 1.0 / f64::from(self.depth[idx]).max(1e-9)))
+    }
+
+    /// Follow a mirrored ray until it runs behind something visible.
+    fn trace(&self, from: [f64; 3], dir: [f64; 3]) -> Option<usize> {
+        let (mut near, mut far) = (0.0, from[2] * 0.004);
+        for _ in 0..48 {
+            let (_, seen) = self.at(add(from, scale(dir, far)))?;
+            let behind = from[2] + dir[2] * far - seen;
+            if behind > 0.002 * seen {
+                // Passing far behind an object is not a hit.
+                if behind > 2.0 * (far - near) + 0.01 * seen {
+                    return None;
+                }
+                for _ in 0..6 {
+                    let mid = 0.5 * (near + far);
+                    let q = add(from, scale(dir, mid));
+                    match self.at(q) {
+                        Some((_, seen)) if q[2] > seen => far = mid,
+                        _ => near = mid,
+                    }
+                }
+                return self.at(add(from, scale(dir, far))).map(|(idx, _)| idx);
+            }
+            near = far;
+            far *= 1.22;
+        }
+        None
+    }
+
+    /// Fraction of open surroundings per pixel (screen space ambient
+    /// occlusion). `normal` returns the view space normal at a sample.
+    fn openness(&self, ss: usize, radius: f64, normal: impl Fn(usize) -> [f64; 3]) -> Vec<f32> {
+        const PROBES: usize = 14;
+        let (pw, ph) = (self.w / ss, self.h / ss);
+        let mut raw = vec![1f32; pw * ph];
+        let mut dist = vec![0f32; pw * ph];
+        for py in 0..ph {
+            for px in 0..pw {
+                let (x, y) = (px * ss + ss / 2, py * ss + ss / 2);
+                let idx = y * self.w + x;
+                if self.depth[idx] <= 0.0 {
+                    continue;
+                }
+                let z = 1.0 / f64::from(self.depth[idx]);
+                let pos = [
+                    (x as f64 + 0.5 - self.center[0]) / self.focal * z,
+                    (self.center[1] - y as f64 - 0.5) / self.focal * z,
+                    z,
+                ];
+                let mut n = normal(idx);
+                if dot(n, pos) > 0.0 {
+                    n = scale(n, -1.0);
+                }
+                // Probe directions: a spiral, turned per pixel in a 4 x 4 tile.
+                let turn = ((px % 4) * 4 + py % 4) as f64 * 2.4;
+                let helper = if n[0].abs() < 0.7 {
+                    [1.0, 0.0, 0.0]
+                } else {
+                    [0.0, 1.0, 0.0]
+                };
+                let u = unit(cross(helper, n));
+                let v = cross(n, u);
+                let mut hidden = 0.0;
+                for k in 0..PROBES {
+                    let f = (k as f64 + 0.5) / PROBES as f64;
+                    let (s, c) = (turn + 2.4 * k as f64).sin_cos();
+                    let flat = f.sqrt();
+                    let dir = add(
+                        add(scale(u, flat * c), scale(v, flat * s)),
+                        scale(n, (1.0 - f).sqrt()),
+                    );
+                    let reach = radius * (0.15 + 0.85 * ((k * 5 % PROBES) as f64 / PROBES as f64));
+                    let q = add(pos, add(scale(dir, reach), scale(n, 0.03 * radius)));
+                    if q[2] <= 1e-3 {
+                        continue;
+                    }
+                    let sx = self.center[0] + q[0] / q[2] * self.focal;
+                    let sy = self.center[1] - q[1] / q[2] * self.focal;
+                    if sx < 0.0 || sy < 0.0 || sx >= self.w as f64 || sy >= self.h as f64 {
+                        continue;
+                    }
+                    let seen = self.depth[sy as usize * self.w + sx as usize];
+                    if seen > 0.0 {
+                        let gap = q[2] - 1.0 / f64::from(seen);
+                        if gap > 0.02 * radius {
+                            // Things far in front do not belong to this corner.
+                            hidden += (2.0 - gap / radius).clamp(0.0, 1.0);
+                        }
+                    }
+                }
+                raw[py * pw + px] = (1.0 - hidden / PROBES as f64) as f32;
+                dist[py * pw + px] = z as f32;
+            }
+        }
+        // Average over the 4 x 4 tile, but not across depth steps.
+        let mut out = raw.clone();
+        for py in 0..ph {
+            for px in 0..pw {
+                let z = dist[py * pw + px];
+                if z == 0.0 {
+                    continue;
+                }
+                let (mut sum, mut count) = (0.0, 0.0);
+                for qy in py.saturating_sub(2)..(py + 2).min(ph) {
+                    for qx in px.saturating_sub(2)..(px + 2).min(pw) {
+                        let i = qy * pw + qx;
+                        if dist[i] > 0.0 && (dist[i] - z).abs() < radius as f32 {
+                            sum += raw[i];
+                            count += 1.0;
+                        }
+                    }
+                }
+                out[py * pw + px] = if count > 0.0 { sum / count } else { 1.0 };
+            }
+        }
+        out
+    }
 }
 
 /// Depth image of the scene as seen by a directional light.
@@ -567,13 +783,18 @@ impl ShadowMap {
 }
 
 /// Diffuse and specular (Blinn-Phong) reflection factors.
-fn reflect(n: [f64; 3], to_eye: [f64; 3], to_light: [f64; 3]) -> (f64, f64) {
+fn reflect(n: [f64; 3], to_eye: [f64; 3], to_light: [f64; 3], gloss: Option<f64>) -> (f64, f64) {
     let diffuse = dot(n, to_light);
     if diffuse <= 0.0 {
         return (0.0, 0.0);
     }
     let half = unit(add(to_eye, to_light));
-    (diffuse, 0.15 * dot(n, half).max(0.0).powi(40))
+    let highlight = dot(n, half).max(0.0);
+    let specular = match gloss {
+        None => 0.15 * highlight.powi(40),
+        Some(g) => 0.6 * g * highlight.powi(120),
+    };
+    (diffuse, specular)
 }
 
 /// Cut a triangle in view space at the near plane; returns the remaining
@@ -783,6 +1004,50 @@ mod tests {
             assert_eq!(plain.pixel(x, y), shaded.pixel(x, y), "{x} {y}");
         }
         assert!(rasterize(None, &cam, &[Light::ambient(1.0).with_shadow()], &style()).is_err());
+    }
+
+    #[test]
+    fn occlusion_darkens_corners_only() {
+        // An L-shaped profile seen from the open side.
+        let f = |p: [f64; 3]| {
+            let inside = p.iter().all(|c| c.abs() < 20.0);
+            u8::from(inside && (p[2] < -15.0 || p[0] < -15.0))
+        };
+        let mesh = render_fixed_lattice(&f, 0.5, -100.0, 100.0, 0, None).unwrap();
+        let cam = Camera::look_at([60.0, 0.0, 60.0], [-10.0, 0.0, -10.0]).with_fov(25.0);
+        let draw = |occlusion| {
+            let style = Style {
+                occlusion,
+                ..style()
+            };
+            rasterize(Some(&mesh), &cam, &[Light::ambient(0.8)], &style).unwrap()
+        };
+        let (plain, dark) = (draw(0.0), draw(4.0));
+        let corner = (0..101).map(|y| dark.pixel(50, y)[0]).min().unwrap();
+        assert!(plain.pixel(50, 50)[0] > corner + 12, "corner {corner}");
+        // Far from the corner nothing changes.
+        assert!(plain.pixel(50, 80)[0] - dark.pixel(50, 80)[0] <= 3);
+    }
+
+    #[test]
+    fn sky_gradient_and_mirrored_sky() {
+        let style = Style {
+            sky: Some([1.0, 0.0, 0.0]),
+            gloss: vec![(1, 1.0)],
+            colors: vec![(1, [0.0; 3])],
+            ..style()
+        };
+        let cam = Camera::look_at([50.0, 0.0, 0.0], [0.0; 3]).with_fov(60.0);
+        let img = rasterize(Some(&ball([0.0; 3], 10.0)), &cam, &[], &style).unwrap();
+        assert_eq!(img.pixel(3, 90), BLUE, "below the horizon");
+        assert!(img.pixel(3, 2)[0] > 200, "sky at the top");
+        // The black ball mirrors: red at its upper rim, blue in the middle.
+        assert!(img.pixel(50, 34)[0] > img.pixel(50, 50)[0] + 20);
+        let bad = Style {
+            gloss: vec![(1, 2.0)],
+            ..style
+        };
+        assert!(rasterize(None, &cam, &[], &bad).is_err());
     }
 
     #[test]
