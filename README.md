@@ -222,7 +222,8 @@ $ xyzcadrs video ripple-torus --size 640x480 -o torus.gif
   `examples/engine.rs` assembles an engine from ten of them,
   `examples/film.rs` is a short film with people and animals,
   `examples/tefillin.rs` shows a man putting on tefillin, `examples/boat.rs`
-  an inflatable boat being pumped up. Each part can
+  an inflatable boat being pumped up,
+  `examples/santa.rs` a rabbi with a second job in December. Each part can
   have its own resolution (`part_res`, Python: a list as `res`). A function
   that names a point `inside` each part saves the search for its surface.
 - **Limitation:** each part is one connected surface. If a part splits during
