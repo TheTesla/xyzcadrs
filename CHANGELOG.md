@@ -13,7 +13,8 @@ and the versioning aims at [Semantic Versioning](https://semver.org/).
   a PNG sequence, without STL/OBJ files. Camera and light sources are
   functions of time too; frames are computed in parallel. A scene may consist
   of several separately moving parts, each with its own resolution;
-  directional lights can cast shadows. Rust:
+  directional lights can cast shadows. Optional
+  ambient occlusion, glossy materials and a sky gradient. Rust:
   `render_video`, `render_frame`, modules `video` and `raster`; CLI:
   `xyzcadrs video`; Python: `render_video`, `render_frame`, `Camera`, `Light`.
   Not exposed in the C, C++, Go and Cython bindings yet. New dependency:

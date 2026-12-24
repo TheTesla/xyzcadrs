@@ -56,99 +56,7 @@ fn colors() -> Vec<(u8, V)> {
 }
 
 // --------------------------------------------------------------------- body
-const UPPER: f64 = 2.75;
-const LOWER: f64 = 2.8;
 const HEAD: V = [0.1, 0.0, 12.95];
-
-#[derive(Clone, Copy)]
-struct Arm {
-    shoulder: V,
-    elbow: V,
-    wrist: V,
-    /// Along the fingers, out of the palm side, across the palm.
-    axes: [V; 3],
-    curl: f64,
-}
-
-impl Arm {
-    /// Two-bone arm reaching for `target`; the elbow bends towards `pole`.
-    fn reach(shoulder: V, target: V, pole: V, palm: V, curl: f64) -> Self {
-        let to = sub(target, shoulder);
-        let dist = len(to).clamp(0.5, UPPER + LOWER - 0.02);
-        let dir = unit(to);
-        let along = (UPPER * UPPER - LOWER * LOWER + dist * dist) / (2.0 * dist);
-        let side = (UPPER * UPPER - along * along).max(0.0).sqrt();
-        let bend = mul(across(dir, pole), side);
-        let elbow = add(add(shoulder, mul(dir, along)), bend);
-        let wrist = add(shoulder, mul(dir, dist));
-        let f = unit(sub(wrist, elbow));
-        let n = across(f, palm);
-        Arm {
-            shoulder,
-            elbow,
-            wrist,
-            axes: [f, n, cross(n, f)],
-            curl,
-        }
-    }
-
-    fn hand_point(&self, q: V) -> V {
-        let [f, n, l] = self.axes;
-        let p = add(mul(f, q[0]), add(mul(n, q[1]), mul(l, q[2])));
-        add(self.wrist, p)
-    }
-
-    /// Root, middle joint and tip of finger 0..4 (2 = middle finger).
-    fn finger(&self, i: usize) -> [V; 3] {
-        let across = [0.33, 0.11, -0.11, -0.33][i];
-        let long = [0.40, 0.47, 0.51, 0.43][i];
-        let a = 0.7 * self.curl;
-        let b = 2.1 * self.curl;
-        let root = [0.86, 0.02, across];
-        let mid = add(root, [long * a.cos(), long * a.sin(), 0.12 * across]);
-        let tip = add(mid, [long * b.cos(), long * b.sin(), 0.06 * across]);
-        [root, mid, tip].map(|p| self.hand_point(p))
-    }
-
-    fn palm(&self, p: V) -> (f64, V) {
-        let d = sub(p, self.wrist);
-        let q = self.axes.map(|a| dot(a, d));
-        (egg(q, [0.5, 0.0, 0.0], [0.62, 0.24, 0.5]), q)
-    }
-
-    fn put_hand(&self, s: &mut Blend, p: V) {
-        s.put(self.palm(p).0, SKIN, 0.15);
-        for i in 0..4 {
-            let [a, b, c] = self.finger(i);
-            s.put(limb(p, a, b, 0.14, 0.13), SKIN, 0.03);
-            s.put(limb(p, b, c, 0.13, 0.11), SKIN, 0.03);
-        }
-        let thumb = [[0.3, 0.05, 0.4], [0.65, 0.2, 0.72], [0.98, 0.3, 0.7]];
-        let [a, b, c] = thumb.map(|q| self.hand_point(q));
-        s.put(limb(p, a, b, 0.18, 0.15), SKIN, 0.1);
-        s.put(limb(p, b, c, 0.15, 0.12), SKIN, 0.05);
-    }
-
-    /// Point on the way from the biceps (0) over elbow (1) and wrist (2) to
-    /// beyond the finger tips (3), and the direction towards the shoulder.
-    fn along(&self, w: f64) -> (V, V) {
-        let biceps = mix(self.shoulder, self.elbow, 0.56);
-        let end = self.hand_point([2.6, 0.0, 0.0]);
-        let points = [biceps, self.elbow, self.wrist, end];
-        let i = (w.floor() as usize).min(2);
-        let dir = |i: usize| unit(sub(points[i], points[i + 1]));
-        let u = w - i as f64;
-        // Turn smoothly at the joints.
-        let axis = if u > 0.7 && i < 2 {
-            mix(dir(i), dir(i + 1), 0.5 * (u - 0.7) / 0.3)
-        } else if u < 0.3 && i > 0 {
-            mix(dir(i - 1), dir(i), 0.5 + 0.5 * u / 0.3)
-        } else {
-            dir(i)
-        };
-        (mix(points[i], points[i + 1], u), unit(axis))
-    }
-}
 
 /// The straps start on the side of the limb that the camera does not see, so
 /// that every turn shows as exactly one band.
@@ -538,7 +446,7 @@ fn left_arm(p: V, s: &Pose) -> u8 {
     let mut b = Blend::new();
     b.put(limb(p, a.shoulder, a.elbow, 0.62, 0.5), SKIN, 0.1);
     b.put(limb(p, a.elbow, a.wrist, FOREARM[0], FOREARM[1]), SKIN, 0.1);
-    a.put_hand(&mut b, p);
+    a.put_hand(&mut b, p, SKIN);
     // Rolled up sleeve.
     let roll = mix(a.shoulder, a.elbow, 0.2);
     let hem = mix(a.shoulder, a.elbow, 0.27);
@@ -613,7 +521,7 @@ fn left_arm(p: V, s: &Pose) -> u8 {
 fn right_arm(p: V, s: &Pose) -> u8 {
     let a = &s.right;
     let mut b = Blend::new();
-    a.put_hand(&mut b, p);
+    a.put_hand(&mut b, p, SKIN);
     b.put(limb(p, a.shoulder, a.elbow, 0.8, 0.62), SHIRT, 0.1);
     let cuff = mix(a.elbow, a.wrist, 0.93);
     b.put(limb(p, a.elbow, cuff, 0.62, 0.45), SHIRT, 0.1);

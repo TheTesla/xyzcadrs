@@ -64,6 +64,44 @@ fn lit(rgb: &[u8]) -> usize {
 }
 
 #[test]
+fn still_parts_are_meshed_once() {
+    use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+    let calls = AtomicUsize::new(0);
+    let field = |p: [f64; 3], f: Frame| {
+        if f.part == 0 {
+            calls.fetch_add(1, Relaxed);
+            return u8::from(p.iter().all(|c| c.abs() < 4.0));
+        }
+        u8::from((p[0] - f.time).hypot(p[1]).hypot(p[2]) < 5.0)
+    };
+    let dir = std::env::temp_dir().join(format!("xyzcadrs-still-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let camera = |_: Frame| Camera::look_at([40.0, 30.0, 20.0], [0.0; 3]);
+    let lights = |_: Frame| vec![Light::ambient(0.5)];
+    let mut counts = Vec::new();
+    let mut images = Vec::new();
+    for still in [vec![], vec![0]] {
+        calls.store(0, Relaxed);
+        let mut o = VideoOptions {
+            frames: 4,
+            parts: 2,
+            still,
+            ..VideoOptions::default()
+        };
+        (o.style.width, o.style.height) = (64, 48);
+        let name = dir.join("f%d.png");
+        xyzcadrs::render_video(&field, &camera, &lights, name, &o).unwrap();
+        counts.push(calls.load(Relaxed));
+        images.push(std::fs::read(dir.join("f3.png")).unwrap());
+        o.still = vec![2];
+        assert!(xyzcadrs::render_frame(&field, &camera, &lights, o.frame(0), &o).is_err());
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert_eq!(counts[0], 4 * counts[1]);
+    assert!(images[0] == images[1], "same picture");
+}
+
+#[test]
 fn png_sequence_has_every_frame_in_order() {
     let dir = temp_dir("png");
     for parallel in [1, 3, 0] {

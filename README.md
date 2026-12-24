@@ -211,6 +211,9 @@ $ xyzcadrs video ripple-torus --size 640x480 -o torus.gif
 - **Lights:** ambient, directional and point lights, each with its own color.
   Directional lights can cast shadows (`with_shadow()`, Python:
   `shadow=True`).
+- **Look:** `occlusion` darkens folds and corners, `gloss` makes materials
+  mirror the sky, `sky` adds a gradient to the background.
+- **Scenery:** parts listed in `still` never change and are meshed only once.
 - **Speed:** all CPU threads work on different frames. If the origin lies in
   air, set the search volume (`min_val`/`max_val`) to the size of the part:
   the surface is searched anew for every frame.
@@ -218,7 +221,9 @@ $ xyzcadrs video ripple-torus --size 640x480 -o torus.gif
   and distinguish them by `frame.part`. The parts move independently;
   `examples/engine.rs` assembles an engine from ten of them,
   `examples/film.rs` is a short film with people and animals,
-  `examples/tefillin.rs` shows a man putting on tefillin. Each part can
+  `examples/tefillin.rs` shows a man putting on tefillin, `examples/boat.rs`
+  an inflatable boat being pumped up,
+  `examples/santa.rs` a rabbi with a second job in December. Each part can
   have its own resolution (`part_res`, Python: a list as `res`). A function
   that names a point `inside` each part saves the search for its surface.
 - **Limitation:** each part is one connected surface. If a part splits during

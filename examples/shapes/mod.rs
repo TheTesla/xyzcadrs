@@ -119,3 +119,105 @@ pub fn cuboid(q: V, half: V, r: f64) -> f64 {
     let d = [0, 1, 2].map(|i| q[i].abs() - half[i] + r);
     len(d.map(|c| c.max(0.0))) + d[0].max(d[1]).max(d[2]).min(0.0) - r
 }
+
+// --------------------------------------------------------------------- body
+/// Length of the upper and the lower arm.
+pub const UPPER: f64 = 2.75;
+pub const LOWER: f64 = 2.8;
+
+/// Arm with a hand of four fingers and a thumb.
+#[derive(Clone, Copy)]
+pub struct Arm {
+    pub shoulder: V,
+    pub elbow: V,
+    pub wrist: V,
+    /// Along the fingers, out of the palm side, across the palm.
+    pub axes: [V; 3],
+    pub curl: f64,
+    /// Curl of the index finger.
+    pub index: f64,
+    /// Side of the thumb: 1 = left hand, -1 = right hand.
+    pub thumb: f64,
+}
+
+impl Arm {
+    /// Two-bone arm reaching for `target`; the elbow bends towards `pole`.
+    pub fn reach(shoulder: V, target: V, pole: V, palm: V, curl: f64) -> Self {
+        let to = sub(target, shoulder);
+        let dist = len(to).clamp(0.5, UPPER + LOWER - 0.02);
+        let dir = unit(to);
+        let along = (UPPER * UPPER - LOWER * LOWER + dist * dist) / (2.0 * dist);
+        let side = (UPPER * UPPER - along * along).max(0.0).sqrt();
+        let bend = mul(across(dir, pole), side);
+        let elbow = add(add(shoulder, mul(dir, along)), bend);
+        let wrist = add(shoulder, mul(dir, dist));
+        let f = unit(sub(wrist, elbow));
+        let n = across(f, palm);
+        Arm {
+            shoulder,
+            elbow,
+            wrist,
+            axes: [f, n, cross(n, f)],
+            curl,
+            index: curl,
+            thumb: 1.0,
+        }
+    }
+
+    pub fn hand_point(&self, q: V) -> V {
+        let [f, n, l] = self.axes;
+        let p = add(mul(f, q[0]), add(mul(n, q[1]), mul(l, q[2])));
+        add(self.wrist, p)
+    }
+
+    /// Root, middle joint and tip of finger 0..4 (2 = middle finger).
+    pub fn finger(&self, i: usize) -> [V; 3] {
+        let across = self.thumb * [0.33, 0.11, -0.11, -0.33][i];
+        let long = [0.40, 0.47, 0.51, 0.43][i];
+        let curl = if i == 0 { self.index } else { self.curl };
+        let (a, b) = (0.7 * curl, 2.1 * curl);
+        let root = [0.86, 0.02, across];
+        let mid = add(root, [long * a.cos(), long * a.sin(), 0.12 * across]);
+        let tip = add(mid, [long * b.cos(), long * b.sin(), 0.06 * across]);
+        [root, mid, tip].map(|p| self.hand_point(p))
+    }
+
+    pub fn palm(&self, p: V) -> (f64, V) {
+        let d = sub(p, self.wrist);
+        let q = self.axes.map(|a| dot(a, d));
+        (egg(q, [0.5, 0.0, 0.0], [0.62, 0.24, 0.5]), q)
+    }
+
+    pub fn put_hand(&self, s: &mut Blend, p: V, skin: u8) {
+        s.put(self.palm(p).0, skin, 0.15);
+        for i in 0..4 {
+            let [a, b, c] = self.finger(i);
+            s.put(limb(p, a, b, 0.14, 0.13), skin, 0.03);
+            s.put(limb(p, b, c, 0.13, 0.11), skin, 0.03);
+        }
+        let thumb = [[0.3, 0.05, 0.4], [0.65, 0.2, 0.72], [0.98, 0.3, 0.7]];
+        let [a, b, c] = thumb.map(|q| self.hand_point([q[0], q[1], self.thumb * q[2]]));
+        s.put(limb(p, a, b, 0.18, 0.15), skin, 0.1);
+        s.put(limb(p, b, c, 0.15, 0.12), skin, 0.05);
+    }
+
+    /// Point on the way from the biceps (0) over elbow (1) and wrist (2) to
+    /// beyond the finger tips (3), and the direction towards the shoulder.
+    pub fn along(&self, w: f64) -> (V, V) {
+        let biceps = mix(self.shoulder, self.elbow, 0.56);
+        let end = self.hand_point([2.6, 0.0, 0.0]);
+        let points = [biceps, self.elbow, self.wrist, end];
+        let i = (w.floor() as usize).min(2);
+        let dir = |i: usize| unit(sub(points[i], points[i + 1]));
+        let u = w - i as f64;
+        // Turn smoothly at the joints.
+        let axis = if u > 0.7 && i < 2 {
+            mix(dir(i), dir(i + 1), 0.5 * (u - 0.7) / 0.3)
+        } else if u < 0.3 && i > 0 {
+            mix(dir(i - 1), dir(i), 0.5 + 0.5 * u / 0.3)
+        } else {
+            dir(i)
+        };
+        (mix(points[i], points[i + 1], u), unit(axis))
+    }
+}

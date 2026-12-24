@@ -157,6 +157,19 @@ def test_shadow_part_resolution_and_inside(tmp_path):
         render_frame(parts, tmp_path / "e.png", [2.0], camera, **SMALL)
 
 
+def test_sky_gloss_and_occlusion(tmp_path):
+    def level(t):  # the horizon is in the picture
+        return Camera.orbit((0, 0, 0), 60, azimuth=20, elevation=5)
+
+    extras = [{}, {"sky": (0, 0, 1)}, {"gloss": {1: 1.0}}, {"occlusion": 3.0}]
+    for i, extra in enumerate(extras):
+        render_frame([ball, lambda p, t: abs(p[2] + 5) < 2 and max(map(abs, p[:2])) < 15],
+                     tmp_path / f"{i}.png", 1.0, level, **SMALL, **extra)
+    assert len(set(images(tmp_path))) == 4
+    with pytest.raises(ValueError, match="gloss"):
+        render_frame(ball, tmp_path / "x.png", 2.0, camera, gloss={1: 3}, **SMALL)
+
+
 def test_exported_names():
     for name in xyzcadrs.__all__:
         assert hasattr(xyzcadrs, name)
