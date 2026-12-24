@@ -27,6 +27,7 @@ use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::mpsc::sync_channel;
+use std::sync::Arc;
 use std::thread::JoinHandle;
 use std::time::Instant;
 
@@ -61,6 +62,23 @@ impl<T: Fn(Frame) -> Camera + Sync> CameraFn for T {}
 pub trait LightsFn: Fn(Frame) -> Vec<Light> + Sync {}
 impl<T: Fn(Frame) -> Vec<Light> + Sync> LightsFn for T {}
 
+/// Function returning a point inside the material of part [`Frame::part`].
+#[derive(Clone)]
+pub struct Inside(Arc<dyn Fn(Frame) -> [f64; 3] + Send + Sync>);
+
+impl Inside {
+    /// Wrap a function of the frame and the part.
+    pub fn new(f: impl Fn(Frame) -> [f64; 3] + Send + Sync + 'static) -> Self {
+        Inside(Arc::new(f))
+    }
+}
+
+impl std::fmt::Debug for Inside {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Inside(..)")
+    }
+}
+
 /// Settings of a video.
 #[derive(Debug, Clone)]
 pub struct VideoOptions {
@@ -74,6 +92,13 @@ pub struct VideoOptions {
     pub parts: usize,
     /// Raster resolution of the meshes in mm.
     pub res: f64,
+    /// Resolutions of the single parts; parts beyond the end of the list use
+    /// `res`.
+    pub part_res: Vec<f64>,
+    /// A known point inside each part replaces the search for its surface,
+    /// which is much faster. Where the point turns out not to lie in
+    /// material, the part is searched as usual.
+    pub inside: Option<Inside>,
     /// Image size, antialiasing and colors.
     pub style: Style,
     /// Search volume for the surface, see [`crate::render()`]. The search
@@ -99,6 +124,8 @@ impl Default for VideoOptions {
             fps: 25.0,
             parts: 1,
             res: 0.5,
+            part_res: Vec::new(),
+            inside: None,
             style: Style::default(),
             min_val: DEFAULT_MIN_VAL,
             max_val: DEFAULT_MAX_VAL,
@@ -126,8 +153,10 @@ impl VideoOptions {
                 self.fps
             )));
         }
-        if self.res <= 0.0 || self.res.is_nan() {
-            return Err(Error::InvalidResolution(self.res));
+        for &res in self.part_res.iter().chain([&self.res]) {
+            if res <= 0.0 || res.is_nan() {
+                return Err(Error::InvalidResolution(res));
+            }
         }
         if self.parts == 0 {
             return Err(Error::InvalidVideo("a scene needs at least 1 part".into()));
@@ -187,8 +216,11 @@ fn draw(
 ) -> Result<(Image, bool)> {
     let mut mesh: Option<MeshResult> = None;
     for part in 0..o.parts {
-        let f = |p: [f64; 3]| field(p, Frame { part, ..frame });
-        match render_fixed_lattice(&f, o.res, o.min_val, o.max_val, o.eval_limit) {
+        let frame = Frame { part, ..frame };
+        let f = |p: [f64; 3]| field(p, frame);
+        let res = *o.part_res.get(part).unwrap_or(&o.res);
+        let inside = o.inside.as_ref().map(|i| (i.0)(frame));
+        match render_fixed_lattice(&f, res, o.min_val, o.max_val, o.eval_limit, inside) {
             Ok(m) => match &mut mesh {
                 Some(scene) => append(scene, m),
                 None => mesh = Some(m),

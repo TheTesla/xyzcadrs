@@ -72,12 +72,14 @@ class Camera:
 class Light:
     """A light source; use :meth:`ambient`, :meth:`directional` or
     :meth:`point`. ``intensity`` 1 lights a surface facing the light with its
-    material color, ``color`` tints the light (RGB). Lights cast no shadows."""
+    material color, ``color`` tints the light (RGB). Directional lights cast
+    shadows with ``shadow=True``."""
 
     kind: str
     placement: tuple = (0.0, 0.0, 0.0)
     intensity: float = 1.0
     color: tuple = (1.0, 1.0, 1.0)
+    shadow: bool = False
 
     @classmethod
     def ambient(cls, intensity=1.0, color=(1.0, 1.0, 1.0)):
@@ -85,9 +87,9 @@ class Light:
         return cls("ambient", (0.0, 0.0, 0.0), intensity, color)
 
     @classmethod
-    def directional(cls, direction, intensity=1.0, color=(1.0, 1.0, 1.0)):
+    def directional(cls, direction, intensity=1.0, color=(1.0, 1.0, 1.0), shadow=False):
         """Parallel light travelling along ``direction``, like the sun."""
-        return cls("directional", direction, intensity, color)
+        return cls("directional", direction, intensity, color, shadow)
 
     @classmethod
     def point(cls, position, intensity=1.0, color=(1.0, 1.0, 1.0)):
@@ -96,7 +98,7 @@ class Light:
 
     def _native(self):
         color = tuple(self.intensity * c for c in _vec3(self.color))
-        return (self.kind, _vec3(self.placement), color)
+        return (self.kind, _vec3(self.placement), color, self.shadow)
 
 
 def default_lights(camera):
@@ -142,9 +144,15 @@ def _adapt(field, params):
     return field
 
 
-def _adapt_parts(field, params):
+def _adapt_parts(field, params, res):
+    """Native fields and resolutions, one per part."""
     parts = field if isinstance(field, (list, tuple)) else [field]
-    return [_adapt(part, tuple(params)) for part in parts]
+    if isinstance(res, (list, tuple)):
+        if len(res) != len(parts):
+            raise ValueError(f"{len(parts)} parts, but {len(res)} resolutions")
+    else:
+        res = [res] * len(parts)
+    return [_adapt(part, tuple(params)) for part in parts], list(res)
 
 
 def _scene(camera, lights, t):
@@ -153,18 +161,18 @@ def _scene(camera, lights, t):
     return cam._native(), [lamp._native() for lamp in lamps]
 
 
-def _options(res, fps, size, samples, background, colors, crease_angle,
+def _options(fps, size, samples, background, colors, crease_angle, shadow_map,
              min_val, max_val, eval_limit, parallel=0, ffmpeg=None):
     width, height = size
     return {
         "fps": fps,
-        "res": res,
         "width": width,
         "height": height,
         "samples": samples,
         "background": _vec3(background),
         "colors": [(m, _vec3(c)) for m, c in (colors or {}).items()],
         "crease_angle": crease_angle,
+        "shadow_map": shadow_map,
         "min_val": min_val,
         "max_val": max_val,
         "eval_limit": eval_limit,
@@ -190,9 +198,11 @@ def render_video(
     background=(0.93, 0.94, 0.96),
     colors=None,
     crease_angle=30.0,
+    shadow_map=2048,
     min_val=-1000.0,
     max_val=1000.0,
     eval_limit=1_000_000_000,
+    inside=None,
     parallel=0,
     ffmpeg=None,
 ):
@@ -205,7 +215,7 @@ def render_video(
 
     ``field`` may be a list of fields, one per separate part of the scene.
     Every part is one connected surface; parts may move independently, touch
-    or overlap.
+    or overlap. ``res`` may then be a list with one resolution per part.
 
     The extension of ``filename`` selects the format: ``.mp4``, ``.mov``,
     ``.mkv``, ``.webm`` and ``.gif`` need the program ffmpeg (``ffmpeg=`` sets
@@ -218,6 +228,10 @@ def render_video(
     * ``crease_angle`` -- faces meeting at a smaller angle are shaded smoothly
     * ``min_val``, ``max_val`` -- search volume for the surface. If the origin
       lies in air, bounds that fit the part tightly speed up every frame.
+    * ``shadow_map`` -- size of the shadow maps in pixels; each spans the whole
+      scene, large scenes need more for sharp shadows
+    * ``inside`` -- function ``inside(t)`` returning a list with a point inside
+      each part. Replaces the search for the surface, which is much faster.
     * ``parallel`` -- frames computed at once, 0 = one per CPU thread; fewer
       need less memory
 
@@ -236,9 +250,9 @@ def render_video(
         raise ValueError("a video needs at least 1 frame")
     per_unit = fps if time_unit == "seconds" else 1.0
     times = [i / per_unit for i in range(frames)]
-    options = _options(res, fps, size, samples, background, colors, crease_angle,
+    options = _options(fps, size, samples, background, colors, crease_angle, shadow_map,
                        min_val, max_val, eval_limit, parallel, ffmpeg)
-    parts = _adapt_parts(field, params)
+    parts, options["part_res"] = _adapt_parts(field, params, res)
     options["parts"] = len(parts)
     scenes = [_scene(camera, lights, t) for t in times]
     done, empty = _native.render_video(
@@ -248,6 +262,7 @@ def render_video(
         [cam for cam, _ in scenes],
         [lamps for _, lamps in scenes],
         options,
+        inside and [[_vec3(p) for p in inside(t)] for t in times],
     )
     return {"frames": done, "empty_frames": empty}
 
@@ -266,16 +281,17 @@ def render_frame(
     background=(0.93, 0.94, 0.96),
     colors=None,
     crease_angle=30.0,
+    shadow_map=2048,
     min_val=-1000.0,
     max_val=1000.0,
     eval_limit=1_000_000_000,
 ):
     """Render the single image at time ``t`` to a PNG file, e.g. as a preview.
     Arguments as in :func:`render_video`; no ffmpeg needed."""
-    options = _options(res, 1.0, size, samples, background, colors, crease_angle,
+    options = _options(1.0, size, samples, background, colors, crease_angle, shadow_map,
                        min_val, max_val, eval_limit)
     t = float(t)
     cam, lamps = _scene(camera, lights, t)
-    parts = _adapt_parts(field, params)
+    parts, options["part_res"] = _adapt_parts(field, params, res)
     options["parts"] = len(parts)
     _native.render_frame(parts, filename, t, cam, lamps, options)

@@ -209,13 +209,17 @@ $ xyzcadrs video ripple-torus --size 640x480 -o torus.gif
   `looking_along(position, direction)` or `orbit(target, distance, azimuth,
   elevation)`; field of view and up direction are adjustable.
 - **Lights:** ambient, directional and point lights, each with its own color.
-  Lights do not cast shadows.
+  Directional lights can cast shadows (`with_shadow()`, Python:
+  `shadow=True`).
 - **Speed:** all CPU threads work on different frames. If the origin lies in
   air, set the search volume (`min_val`/`max_val`) to the size of the part:
   the surface is searched anew for every frame.
 - **Several parts:** pass a list of fields in Python, or set `parts` in Rust
   and distinguish them by `frame.part`. The parts move independently;
-  `examples/engine.rs` assembles an engine from ten of them.
+  `examples/engine.rs` assembles an engine from ten of them,
+  `examples/film.rs` is a short film with people and animals. Each part can
+  have its own resolution (`part_res`, Python: a list as `res`). A function
+  that names a point `inside` each part saves the search for its surface.
 - **Limitation:** each part is one connected surface. If a part splits during
   the animation, only one of the pieces stays visible.
 

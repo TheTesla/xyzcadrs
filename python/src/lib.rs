@@ -28,7 +28,7 @@ use xyzcadrs::mesh::{render_with_log_offset, MeshResult};
 use xyzcadrs::raster::{LightKind, Style};
 use xyzcadrs::render::{check_merge_tol, merge_message};
 use xyzcadrs::validate::{read_stl, stats};
-use xyzcadrs::video::{render_video_with, Frame, TimeField, VideoOptions};
+use xyzcadrs::video::{render_video_with, Frame, Inside, TimeField, VideoOptions};
 use xyzcadrs::{render_frame as draw_frame, Camera, Light};
 
 type RawFieldFn = extern "C" fn(f64, f64, f64) -> u8;
@@ -246,15 +246,16 @@ fn render(
 
 /// Camera as passed by the Python package: position, target, up, fov.
 type PyCamera = ([f64; 3], [f64; 3], [f64; 3], f64);
-/// Light: kind (`ambient`, `directional`, `point`), placement, color.
-type PyLight = (String, [f64; 3], [f64; 3]);
+/// Light: kind (`ambient`, `directional`, `point`), placement, color, shadow.
+type PyLight = (String, [f64; 3], [f64; 3], bool);
 
 /// Video settings, passed as one dict by the Python package.
 #[derive(FromPyObject)]
 #[pyo3(from_item_all)]
 struct PyVideoOptions {
     fps: f64,
-    res: f64,
+    part_res: Vec<f64>,
+    shadow_map: u32,
     width: u32,
     height: u32,
     samples: u32,
@@ -275,7 +276,7 @@ impl PyVideoOptions {
             frames,
             fps: self.fps,
             parts: self.parts,
-            res: self.res,
+            part_res: self.part_res,
             style: Style {
                 width: self.width,
                 height: self.height,
@@ -283,12 +284,14 @@ impl PyVideoOptions {
                 background: self.background,
                 colors: self.colors,
                 crease_angle: self.crease_angle,
+                shadow_map: self.shadow_map,
             },
             min_val: self.min_val,
             max_val: self.max_val,
             eval_limit: self.eval_limit,
             parallel: self.parallel,
             ffmpeg: self.ffmpeg,
+            ..VideoOptions::default()
         }
     }
 }
@@ -305,7 +308,7 @@ fn to_camera((position, target, up, fov): PyCamera) -> Camera {
 fn to_lights(lights: Vec<PyLight>) -> PyResult<Vec<Light>> {
     lights
         .into_iter()
-        .map(|(kind, at, color)| {
+        .map(|(kind, at, color, shadow)| {
             let kind = match kind.as_str() {
                 "ambient" => LightKind::Ambient,
                 "directional" => LightKind::Directional(at),
@@ -316,7 +319,11 @@ fn to_lights(lights: Vec<PyLight>) -> PyResult<Vec<Light>> {
                     )))
                 }
             };
-            Ok(Light { kind, color })
+            Ok(Light {
+                kind,
+                color,
+                shadow,
+            })
         })
         .collect()
 }
@@ -388,6 +395,7 @@ fn with_time_field<T: Send>(
 /// Render a video. `times`, `cameras` and `lights` hold one entry per frame.
 /// Returns `(frames, empty_frames)`.
 #[pyfunction]
+#[pyo3(signature = (fields, filename, times, cameras, lights, options, inside))]
 fn render_video(
     py: Python,
     fields: Vec<PyObject>,
@@ -396,6 +404,7 @@ fn render_video(
     cameras: Vec<PyCamera>,
     lights: Vec<Vec<PyLight>>,
     options: PyVideoOptions,
+    inside: Option<Vec<Vec<[f64; 3]>>>,
 ) -> PyResult<(usize, usize)> {
     let n = times.len();
     if cameras.len() != n || lights.len() != n {
@@ -403,7 +412,15 @@ fn render_video(
             "one camera and light list per frame expected",
         ));
     }
-    let options = options.into_options(n);
+    let mut options = options.into_options(n);
+    if let Some(points) = inside {
+        if points.len() != n || points.iter().any(|p| p.len() != options.parts) {
+            return Err(PyValueError::new_err(
+                "inside must return one point per part",
+            ));
+        }
+        options.inside = Some(Inside::new(move |f| points[f.index][f.part]));
+    }
     let cameras: Vec<Camera> = cameras.into_iter().map(to_camera).collect();
     let lights: Vec<Vec<Light>> = lights.into_iter().map(to_lights).collect::<PyResult<_>>()?;
     let mut interrupt: Option<PyErr> = None;

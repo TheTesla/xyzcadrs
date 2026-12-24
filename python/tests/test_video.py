@@ -129,6 +129,34 @@ def test_list_of_parts(tmp_path):
         render_frame([], tmp_path / "x.png", 2.0, camera, **SMALL)
 
 
+def test_shadow_part_resolution_and_inside(tmp_path):
+    def floor(p, t):
+        return abs(p[0]) < 15 and abs(p[1]) < 15 and -4 < p[2] < 0
+
+    def blob(p, t):
+        return p[0] ** 2 + p[1] ** 2 + (p[2] - 9) ** 2 < 16
+
+    def sun(shadow):
+        return lambda t: [Light.directional((0.3, 0.3, -1), 1.0, shadow=shadow)]
+
+    parts = [floor, blob]
+    render_frame(parts, tmp_path / "a.png", 2.0, camera, sun(False), **SMALL)
+    render_frame(parts, tmp_path / "b.png", 2.0, camera, sun(True), **SMALL)
+    render_frame(parts, tmp_path / "c.png", [2.0, 1.0], camera, sun(True), **SMALL)
+    a, b, c = images(tmp_path)
+    assert len({a, b, c}) == 3
+    # Known points replace the search: it could not find anything here.
+    seq = dict(SMALL, frames=1, eval_limit=1)
+    render_video(parts, tmp_path / "d%d.png", 2.0, camera, sun(True),
+                 inside=lambda t: [(0, 0, -2), (0, 0, 9)], **seq)
+    assert (tmp_path / "d0.png").read_bytes() == b
+    with pytest.raises(ValueError, match="one point per part"):
+        render_video(parts, tmp_path / "e%d.png", 2.0, camera,
+                     inside=lambda t: [(0, 0, 0)], **seq)
+    with pytest.raises(ValueError, match="2 parts, but 1"):
+        render_frame(parts, tmp_path / "e.png", [2.0], camera, **SMALL)
+
+
 def test_exported_names():
     for name in xyzcadrs.__all__:
         assert hasattr(xyzcadrs, name)
