@@ -27,13 +27,14 @@ use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::mpsc::sync_channel;
+use std::sync::Arc;
 use std::thread::JoinHandle;
 use std::time::Instant;
 
 use rayon::prelude::*;
 
 use crate::error::{Error, Result};
-use crate::mesh::render_fixed_lattice;
+use crate::mesh::{render_fixed_lattice, MeshResult};
 use crate::raster::{rasterize, Camera, Image, Light, Style};
 use crate::render::{DEFAULT_EVAL_LIMIT, DEFAULT_MAX_VAL, DEFAULT_MIN_VAL};
 
@@ -44,6 +45,9 @@ pub struct Frame {
     pub index: usize,
     /// Time in seconds: `index / fps`.
     pub time: f64,
+    /// Number of the part the field is asked for, below
+    /// [`VideoOptions::parts`]. Always 0 for camera and lights.
+    pub part: usize,
 }
 
 /// Time-dependent material field: like [`crate::Field`] plus the frame.
@@ -58,6 +62,23 @@ impl<T: Fn(Frame) -> Camera + Sync> CameraFn for T {}
 pub trait LightsFn: Fn(Frame) -> Vec<Light> + Sync {}
 impl<T: Fn(Frame) -> Vec<Light> + Sync> LightsFn for T {}
 
+/// Function returning a point inside the material of part [`Frame::part`].
+#[derive(Clone)]
+pub struct Inside(Arc<dyn Fn(Frame) -> [f64; 3] + Send + Sync>);
+
+impl Inside {
+    /// Wrap a function of the frame and the part.
+    pub fn new(f: impl Fn(Frame) -> [f64; 3] + Send + Sync + 'static) -> Self {
+        Inside(Arc::new(f))
+    }
+}
+
+impl std::fmt::Debug for Inside {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Inside(..)")
+    }
+}
+
 /// Settings of a video.
 #[derive(Debug, Clone)]
 pub struct VideoOptions {
@@ -65,8 +86,19 @@ pub struct VideoOptions {
     pub frames: usize,
     /// Frames per second.
     pub fps: f64,
+    /// Number of separate parts in the scene. Each part is meshed on its
+    /// own (one connected surface each) with its number in [`Frame::part`],
+    /// so parts may move independently, touch or overlap.
+    pub parts: usize,
     /// Raster resolution of the meshes in mm.
     pub res: f64,
+    /// Resolutions of the single parts; parts beyond the end of the list use
+    /// `res`.
+    pub part_res: Vec<f64>,
+    /// A known point inside each part replaces the search for its surface,
+    /// which is much faster. Where the point turns out not to lie in
+    /// material, the part is searched as usual.
+    pub inside: Option<Inside>,
     /// Image size, antialiasing and colors.
     pub style: Style,
     /// Search volume for the surface, see [`crate::render()`]. The search
@@ -90,7 +122,10 @@ impl Default for VideoOptions {
         VideoOptions {
             frames: 100,
             fps: 25.0,
+            parts: 1,
             res: 0.5,
+            part_res: Vec::new(),
+            inside: None,
             style: Style::default(),
             min_val: DEFAULT_MIN_VAL,
             max_val: DEFAULT_MAX_VAL,
@@ -107,6 +142,7 @@ impl VideoOptions {
         Frame {
             index,
             time: index as f64 / self.fps,
+            part: 0,
         }
     }
 
@@ -117,8 +153,13 @@ impl VideoOptions {
                 self.fps
             )));
         }
-        if self.res <= 0.0 || self.res.is_nan() {
-            return Err(Error::InvalidResolution(self.res));
+        for &res in self.part_res.iter().chain([&self.res]) {
+            if res <= 0.0 || res.is_nan() {
+                return Err(Error::InvalidResolution(res));
+            }
+        }
+        if self.parts == 0 {
+            return Err(Error::InvalidVideo("a scene needs at least 1 part".into()));
         }
         self.style.check()
     }
@@ -154,6 +195,17 @@ pub fn render_frame(
     draw(field, camera, lights, frame, options).map(|(img, _)| img)
 }
 
+/// Add the material groups of `part` to `scene`, which is only drawn: the
+/// merged polygon list and the counters stay those of the first part.
+fn append(scene: &mut MeshResult, part: MeshResult) {
+    let shift = scene.vertices.len() as u32;
+    scene.vertices.extend(part.vertices);
+    for (material, mut polys) in part.groups {
+        polys.iter_mut().flatten().for_each(|v| *v += shift);
+        scene.groups.push((material, polys));
+    }
+}
+
 /// The image of a frame and whether it is empty.
 fn draw(
     field: &dyn TimeField,
@@ -162,12 +214,21 @@ fn draw(
     frame: Frame,
     o: &VideoOptions,
 ) -> Result<(Image, bool)> {
-    let f = |p: [f64; 3]| field(p, frame);
-    let mesh = match render_fixed_lattice(&f, o.res, o.min_val, o.max_val, o.eval_limit) {
-        Ok(mesh) => Some(mesh),
-        Err(Error::NoSolidFound { .. }) => None,
-        Err(e) => return Err(e),
-    };
+    let mut mesh: Option<MeshResult> = None;
+    for part in 0..o.parts {
+        let frame = Frame { part, ..frame };
+        let f = |p: [f64; 3]| field(p, frame);
+        let res = *o.part_res.get(part).unwrap_or(&o.res);
+        let inside = o.inside.as_ref().map(|i| (i.0)(frame));
+        match render_fixed_lattice(&f, res, o.min_val, o.max_val, o.eval_limit, inside) {
+            Ok(m) => match &mut mesh {
+                Some(scene) => append(scene, m),
+                None => mesh = Some(m),
+            },
+            Err(Error::NoSolidFound { .. }) => {} // part not in the scene
+            Err(e) => return Err(e),
+        }
+    }
     let img = rasterize(mesh.as_ref(), &camera(frame), &lights(frame), &o.style)?;
     Ok((img, mesh.is_none()))
 }

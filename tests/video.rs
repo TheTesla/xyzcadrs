@@ -194,3 +194,50 @@ fn bad_output_settings_are_explained() {
     missing.ffmpeg = Some("/nonexistent/ffmpeg".into());
     assert!(run("x.mp4", &missing).contains("Install ffmpeg"));
 }
+
+#[test]
+fn separate_parts_are_all_drawn() {
+    // Two disjoint balls and a third part that is never there.
+    let field = |p: [f64; 3], f: Frame| {
+        let y = [-15.0, 15.0, f64::NAN][f.part];
+        u8::from(p[0].powi(2) + (p[1] - y).powi(2) + p[2].powi(2) < 25.0)
+    };
+    let mut o = options(1);
+    (o.min_val, o.max_val, o.eval_limit) = (-50.0, 50.0, 100_000);
+    let front = |_: Frame| Camera::orbit([0.0; 3], 60.0, 0.0, 0.0);
+    let mut draw = |parts| {
+        o.parts = parts;
+        render_frame(&field, &front, &lights, o.frame(0), &o)
+    };
+    let (one, all) = (draw(1).unwrap(), draw(3).unwrap());
+    for (x, in_one, in_all) in [(25, true, true), (70, false, true), (48, false, false)] {
+        assert_eq!(one.pixel(x, 32)[0] > 90, in_one, "x {x}");
+        assert_eq!(all.pixel(x, 32)[0] > 90, in_all, "x {x}");
+    }
+    assert!(draw(0).is_err());
+}
+
+#[test]
+fn known_inside_points_and_part_resolutions() {
+    use xyzcadrs::video::Inside;
+    let field = |p: [f64; 3], f: Frame| {
+        let y = [-15.0, 15.0][f.part];
+        u8::from(p[0].powi(2) + (p[1] - y).powi(2) + p[2].powi(2) < 25.0)
+    };
+    let front = |_: Frame| Camera::orbit([0.0; 3], 60.0, 0.0, 0.0);
+    let mut o = options(1);
+    o.parts = 2;
+    let draw = |o: &VideoOptions| render_frame(&field, &front, &lights, o.frame(0), o).unwrap();
+    let searched = draw(&o);
+    // Second point is wrong: that part is searched as usual.
+    o.inside = Some(Inside::new(|f| [[0.0, -14.0, 1.0], [0.0; 3]][f.part]));
+    assert!(draw(&o) == searched);
+    // The point replaces the search: nothing else can find the part here.
+    o.eval_limit = 1;
+    assert!(lit(&draw(&o).rgb) * 2 <= lit(&searched.rgb) + 8);
+    o.eval_limit = 0;
+    o.part_res = vec![0.5];
+    assert!(draw(&o) != searched);
+    o.part_res = vec![0.0];
+    assert!(render_frame(&field, &front, &lights, o.frame(0), &o).is_err());
+}

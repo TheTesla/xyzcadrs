@@ -96,7 +96,7 @@ pub enum LightKind {
     Point([f64; 3]),
 }
 
-/// A light source. Lights do not cast shadows.
+/// A light source.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Light {
     /// Kind and placement.
@@ -104,6 +104,8 @@ pub struct Light {
     /// Linear RGB brightness; `[1.0; 3]` lights a surface facing the light
     /// with exactly its material color.
     pub color: [f64; 3],
+    /// Parts cast shadows in this light. Directional lights only.
+    pub shadow: bool,
 }
 
 impl Light {
@@ -112,6 +114,7 @@ impl Light {
         Light {
             kind: LightKind::Ambient,
             color: [intensity; 3],
+            shadow: false,
         }
     }
 
@@ -120,6 +123,7 @@ impl Light {
         Light {
             kind: LightKind::Directional(direction),
             color: [intensity; 3],
+            shadow: false,
         }
     }
 
@@ -128,6 +132,7 @@ impl Light {
         Light {
             kind: LightKind::Point(position),
             color: [intensity; 3],
+            shadow: false,
         }
     }
 
@@ -139,7 +144,18 @@ impl Light {
         self
     }
 
+    /// Let the parts cast shadows. Only directional lights support this.
+    pub fn with_shadow(mut self) -> Self {
+        self.shadow = true;
+        self
+    }
+
     fn check(&self) -> Result<()> {
+        if self.shadow && !matches!(self.kind, LightKind::Directional(_)) {
+            return Err(Error::InvalidVideo(
+                "only directional lights can cast shadows".into(),
+            ));
+        }
         let placed = match self.kind {
             LightKind::Ambient => true,
             LightKind::Directional(d) => norm(d) > 0.0 && norm(d).is_finite(),
@@ -170,6 +186,9 @@ pub struct Style {
     /// Faces meeting at less than this angle (degrees) are shaded smoothly,
     /// others keep a visible edge. `0` shows every triangle.
     pub crease_angle: f64,
+    /// Edge length of the shadow maps in pixels. Each map spans the whole
+    /// scene, larger scenes need more for sharp shadows.
+    pub shadow_map: u32,
 }
 
 impl Default for Style {
@@ -181,6 +200,7 @@ impl Default for Style {
             background: [0.93, 0.94, 0.96],
             colors: Vec::new(),
             crease_angle: 30.0,
+            shadow_map: 2048,
         }
     }
 }
@@ -200,6 +220,12 @@ impl Style {
             return bad(format!(
                 "crease angle must be 0..=180 degrees, got {}",
                 self.crease_angle
+            ));
+        }
+        if !(16..=16384).contains(&self.shadow_map) {
+            return bad(format!(
+                "shadow map size must be 16..=16384, got {}",
+                self.shadow_map
             ));
         }
         let colors = self.colors.iter().map(|(_, c)| c);
@@ -385,6 +411,15 @@ pub fn rasterize(
         .collect();
     let normals = corner_normals(verts.len(), &tris, &face, style.crease_angle);
     let background = style.background.map(to_linear);
+    let shadows: Vec<Option<ShadowMap>> = lights
+        .iter()
+        .map(|light| match light.kind {
+            LightKind::Directional(d) if light.shadow && !tris.is_empty() => {
+                Some(ShadowMap::new(verts, &tris, d, style.shadow_map as usize))
+            }
+            _ => None,
+        })
+        .collect();
 
     let shade = |idx: usize| -> [f64; 3] {
         let i = nearest[idx] as usize;
@@ -416,12 +451,17 @@ pub fn rasterize(
         }
         let color = albedo[albedo.partition_point(|&(_, end)| end <= i)].0;
         let mut out = [0.0; 3];
-        for light in lights {
-            let (diffuse, specular) = match light.kind {
+        for (light, shadow) in lights.iter().zip(&shadows) {
+            let (mut diffuse, mut specular) = match light.kind {
                 LightKind::Ambient => (1.0, 0.0),
                 LightKind::Directional(d) => reflect(n, to_eye, unit(scale(d, -1.0))),
                 LightKind::Point(p) => reflect(n, to_eye, unit(sub(p, pos))),
             };
+            if let (Some(map), true) = (shadow, diffuse > 0.0) {
+                let lit = map.lit(pos, n);
+                diffuse *= lit;
+                specular *= lit;
+            }
             for k in 0..3 {
                 out[k] += light.color[k] * (color[k] * diffuse + specular);
             }
@@ -446,6 +486,84 @@ pub fn rasterize(
         height: style.height,
         rgb,
     })
+}
+
+/// Depth image of the scene as seen by a directional light.
+struct ShadowMap {
+    /// Right, up and direction towards the light.
+    axes: [[f64; 3]; 3],
+    low: [f64; 2],
+    texel: f64,
+    size: usize,
+    /// Height towards the light of the topmost surface per texel.
+    top: Vec<f32>,
+}
+
+impl ShadowMap {
+    fn new(verts: &[[f64; 3]], tris: &[[u32; 3]], direction: [f64; 3], size: usize) -> Self {
+        let to_light = unit(scale(direction, -1.0));
+        let helper = if to_light[2].abs() < 0.9 {
+            [0.0, 0.0, 1.0]
+        } else {
+            [1.0, 0.0, 0.0]
+        };
+        let right = unit(cross(helper, to_light));
+        let axes = [right, cross(to_light, right), to_light];
+        let seen: Vec<[f64; 3]> = verts.iter().map(|&v| axes.map(|a| dot(a, v))).collect();
+        let fold =
+            |k: usize, start: f64, f: fn(f64, f64) -> f64| seen.iter().map(|v| v[k]).fold(start, f);
+        let low = [0, 1].map(|k| fold(k, f64::INFINITY, f64::min));
+        let high = [0, 1].map(|k| fold(k, f64::NEG_INFINITY, f64::max));
+        let span = (high[0] - low[0]).max(high[1] - low[1]).max(1e-9);
+        let texel = span / size as f64;
+        let mut top = vec![f32::NEG_INFINITY; size * size];
+        for t in tris {
+            let corners = t.map(|v| {
+                let [x, y, z] = seen[v as usize];
+                [(x - low[0]) / texel, (y - low[1]) / texel, z]
+            });
+            fill_triangle(corners, size, size, |idx, z| {
+                top[idx] = top[idx].max(z as f32);
+            });
+        }
+        ShadowMap {
+            axes,
+            low,
+            texel,
+            size,
+            top,
+        }
+    }
+
+    /// Lit fraction (soft edge over a few texels) of a surface point.
+    fn lit(&self, pos: [f64; 3], normal: [f64; 3]) -> f64 {
+        // Lift the point off its surface, so that it does not shade itself.
+        let p = add(pos, scale(normal, 2.0 * self.texel));
+        let [x, y, z] = self.axes.map(|a| dot(a, p));
+        let (u, v) = (
+            (x - self.low[0]) / self.texel,
+            (y - self.low[1]) / self.texel,
+        );
+        let z = (z + self.texel) as f32;
+        let (fu, fv) = ((u - 0.5).floor(), (v - 0.5).floor());
+        let (du, dv) = (u - 0.5 - fu, v - 0.5 - fv);
+        // 3 x 3 box filter with bilinear weights: 4 x 4 texels.
+        let weights = |d: f64| [1.0 - d, 1.0, 1.0, d];
+        let mut sum = 0.0;
+        for (j, wv) in weights(dv).into_iter().enumerate() {
+            for (i, wu) in weights(du).into_iter().enumerate() {
+                let (tx, ty) = (fu as i64 - 1 + i as i64, fv as i64 - 1 + j as i64);
+                let inside = 0..self.size as i64;
+                let free = !inside.contains(&tx)
+                    || !inside.contains(&ty)
+                    || self.top[ty as usize * self.size + tx as usize] <= z;
+                if free {
+                    sum += wu * wv;
+                }
+            }
+        }
+        sum / 9.0
+    }
 }
 
 /// Diffuse and specular (Blinn-Phong) reflection factors.
@@ -537,7 +655,7 @@ mod tests {
             let d = sub(p, c);
             u8::from(dot(d, d) < r * r)
         };
-        render_fixed_lattice(&f, 0.5, -100.0, 100.0, 0).unwrap()
+        render_fixed_lattice(&f, 0.5, -100.0, 100.0, 0, None).unwrap()
     }
 
     fn style() -> Style {
@@ -637,6 +755,34 @@ mod tests {
         let cam = Camera::look_at([0.0, 0.0, 50.0], [0.0; 3]);
         let img = rasterize(Some(&ball([0.0; 3], 5.0)), &cam, &[], &style()).unwrap();
         assert_eq!(img.pixel(50, 50), [0, 0, 0]);
+    }
+
+    #[test]
+    fn shadows_fall_away_from_the_light() {
+        // A ball above a floor, seen from the top; light travels to +x.
+        let f = |p: [f64; 3]| {
+            let floor = p[2] < 0.0 && p.iter().all(|c| c.abs() < 20.0);
+            u8::from(floor)
+        };
+        let mut mesh = render_fixed_lattice(&f, 0.5, -100.0, 100.0, 0, None).unwrap();
+        let above = ball([0.0, 0.0, 10.0], 3.0);
+        let shift = mesh.vertices.len() as u32;
+        mesh.vertices.extend(above.vertices);
+        let polys = above.polygons.iter();
+        let polys = polys.map(|p| p.iter().map(|v| v + shift).collect());
+        mesh.groups.push((1, polys.collect()));
+        let cam = Camera::look_at([0.0, 0.0, 100.0], [0.0; 3]); // image up = +y
+        let light = Light::directional([1.0, 0.0, -1.0], 1.0);
+        let draw = |light| rasterize(Some(&mesh), &cam, &[light], &style()).unwrap();
+        let (plain, shaded) = (draw(light), draw(light.with_shadow()));
+        // 10 mm to the right: floor point under the shadow; 72 mm = 101 px.
+        assert!(plain.pixel(64, 50)[0] > 100);
+        assert_eq!(shaded.pixel(64, 50), [0, 0, 0]);
+        // Everything that is not shaded looks the same (no self shadowing).
+        for (x, y) in [(36, 50), (50, 50), (47, 48), (60, 70), (30, 30)] {
+            assert_eq!(plain.pixel(x, y), shaded.pixel(x, y), "{x} {y}");
+        }
+        assert!(rasterize(None, &cam, &[Light::ambient(1.0).with_shadow()], &style()).is_err());
     }
 
     #[test]

@@ -162,6 +162,7 @@ pub fn render_with_log_offset(
         eval_limit,
         Some(log_offset),
         false,
+        None,
     )
 }
 
@@ -174,11 +175,32 @@ pub(crate) fn render_fixed_lattice(
     min_val: f64,
     max_val: f64,
     eval_limit: usize,
+    inside: Option<[f64; 3]>,
 ) -> Result<MeshResult> {
-    render_impl(f, res, min_val, max_val, eval_limit, None, true)
+    let seed = inside.and_then(|p| seed_from_inside(f, p, res, max_val));
+    render_impl(f, res, min_val, max_val, eval_limit, None, true, seed)
 }
 
-/// Shared pipeline; `log_offset = None` silences the stage log.
+/// Walk from a point in the material along +x until air is reached. `None` if
+/// the point is not in the material or no air is found up to `max_val`.
+fn seed_from_inside(f: &dyn Field, start: [f64; 3], res: f64, max_val: f64) -> Option<[f64; 3]> {
+    if res.is_nan() || res <= 0.0 || f(start) == 0 {
+        return None;
+    }
+    let mut last = start;
+    while last[0] < max_val {
+        let next = [last[0] + res / 2.0, last[1], last[2]];
+        if f(next) == 0 {
+            return Some(get_surface_pnt(f, next, last, REFINE_STEPS));
+        }
+        last = next;
+    }
+    None
+}
+
+/// Shared pipeline; `log_offset = None` silences the stage log, a known
+/// `seed` replaces the search.
+#[allow(clippy::too_many_arguments)]
 fn render_impl(
     f: &(dyn Field + Sync),
     res: f64,
@@ -187,6 +209,7 @@ fn render_impl(
     eval_limit: usize,
     log_offset: Option<f64>,
     fixed_lattice: bool,
+    seed: Option<[f64; 3]>,
 ) -> Result<MeshResult> {
     if res <= 0.0 || res.is_nan() {
         return Err(crate::error::Error::InvalidResolution(res));
@@ -205,7 +228,10 @@ fn render_impl(
     };
 
     log("Searching initial point on surface");
-    let mut seed = find_surface_pnt(f, min_val, max_val, res, eval_limit)?;
+    let mut seed = match seed {
+        Some(seed) => seed,
+        None => find_surface_pnt(f, min_val, max_val, res, eval_limit)?,
+    };
     if fixed_lattice {
         seed = snap_seed(f, seed, res);
     }
@@ -490,7 +516,7 @@ mod tests {
         // at least two coordinates on the common lattice.
         for r in [9.0, 9.37, 10.1, 11.73] {
             let ball = move |p: [f64; 3]| u8::from(r * r > p[0] * p[0] + p[1] * p[1] + p[2] * p[2]);
-            let mesh = super::render_fixed_lattice(&ball, 0.5, -1000.0, 1000.0, 0).unwrap();
+            let mesh = super::render_fixed_lattice(&ball, 0.5, -1000.0, 1000.0, 0, None).unwrap();
             assert!(mesh.vertices.len() > 1000);
             for v in &mesh.vertices {
                 let on_lattice = v.iter().filter(|&&c| {

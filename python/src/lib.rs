@@ -28,7 +28,7 @@ use xyzcadrs::mesh::{render_with_log_offset, MeshResult};
 use xyzcadrs::raster::{LightKind, Style};
 use xyzcadrs::render::{check_merge_tol, merge_message};
 use xyzcadrs::validate::{read_stl, stats};
-use xyzcadrs::video::{render_video_with, Frame, TimeField, VideoOptions};
+use xyzcadrs::video::{render_video_with, Frame, Inside, TimeField, VideoOptions};
 use xyzcadrs::{render_frame as draw_frame, Camera, Light};
 
 type RawFieldFn = extern "C" fn(f64, f64, f64) -> u8;
@@ -246,15 +246,16 @@ fn render(
 
 /// Camera as passed by the Python package: position, target, up, fov.
 type PyCamera = ([f64; 3], [f64; 3], [f64; 3], f64);
-/// Light: kind (`ambient`, `directional`, `point`), placement, color.
-type PyLight = (String, [f64; 3], [f64; 3]);
+/// Light: kind (`ambient`, `directional`, `point`), placement, color, shadow.
+type PyLight = (String, [f64; 3], [f64; 3], bool);
 
 /// Video settings, passed as one dict by the Python package.
 #[derive(FromPyObject)]
 #[pyo3(from_item_all)]
 struct PyVideoOptions {
     fps: f64,
-    res: f64,
+    part_res: Vec<f64>,
+    shadow_map: u32,
     width: u32,
     height: u32,
     samples: u32,
@@ -265,6 +266,7 @@ struct PyVideoOptions {
     max_val: f64,
     eval_limit: usize,
     parallel: usize,
+    parts: usize,
     ffmpeg: Option<std::path::PathBuf>,
 }
 
@@ -273,7 +275,8 @@ impl PyVideoOptions {
         VideoOptions {
             frames,
             fps: self.fps,
-            res: self.res,
+            parts: self.parts,
+            part_res: self.part_res,
             style: Style {
                 width: self.width,
                 height: self.height,
@@ -281,12 +284,14 @@ impl PyVideoOptions {
                 background: self.background,
                 colors: self.colors,
                 crease_angle: self.crease_angle,
+                shadow_map: self.shadow_map,
             },
             min_val: self.min_val,
             max_val: self.max_val,
             eval_limit: self.eval_limit,
             parallel: self.parallel,
             ffmpeg: self.ffmpeg,
+            ..VideoOptions::default()
         }
     }
 }
@@ -303,7 +308,7 @@ fn to_camera((position, target, up, fov): PyCamera) -> Camera {
 fn to_lights(lights: Vec<PyLight>) -> PyResult<Vec<Light>> {
     lights
         .into_iter()
-        .map(|(kind, at, color)| {
+        .map(|(kind, at, color, shadow)| {
             let kind = match kind.as_str() {
                 "ambient" => LightKind::Ambient,
                 "directional" => LightKind::Directional(at),
@@ -314,54 +319,69 @@ fn to_lights(lights: Vec<PyLight>) -> PyResult<Vec<Light>> {
                     )))
                 }
             };
-            Ok(Light { kind, color })
+            Ok(Light {
+                kind,
+                color,
+                shadow,
+            })
         })
         .collect()
 }
 
-/// Run `body` with a time-dependent field and without the GIL. `times[i]` is
-/// the value passed to the field for frame `i`. `body` also receives a flag
-/// that is set as soon as the field has raised a Python exception.
+/// Run `body` with a time-dependent field and without the GIL. `fields` holds
+/// one field per part, `times[i]` is the value passed to them for frame `i`.
+/// `body` also receives a flag that is set as soon as a field has raised a
+/// Python exception.
 fn with_time_field<T: Send>(
     py: Python,
-    field: PyObject,
+    fields: Vec<PyObject>,
     times: &[f64],
     body: impl FnOnce(&dyn TimeField, &AtomicBool) -> xyzcadrs::Result<T> + Send,
 ) -> PyResult<T> {
+    enum Part {
+        Native(RawTimeFieldFn),
+        Python(PyObject),
+    }
+    let mut parts = Vec::with_capacity(fields.len());
+    // `fields` stays alive until the end, and with it the native code.
+    for field in &fields {
+        parts.push(match field.getattr(py, "address") {
+            Ok(address) => {
+                let address: usize = address.extract(py)?;
+                if address == 0 {
+                    return Err(PyValueError::new_err("field.address is 0"));
+                }
+                Part::Native(unsafe { std::mem::transmute::<usize, RawTimeFieldFn>(address) })
+            }
+            Err(_) => Part::Python(field.clone_ref(py)),
+        });
+    }
     let failed = AtomicBool::new(false);
     let error: Mutex<Option<PyErr>> = Mutex::new(None);
-    let result = match field.getattr(py, "address") {
-        Ok(address) => {
-            let address: usize = address.extract(py)?;
-            if address == 0 {
-                return Err(PyValueError::new_err("field.address is 0"));
-            }
-            let f: RawTimeFieldFn = unsafe { std::mem::transmute(address) };
-            let native = |p: [f64; 3], frame: Frame| f(p[0], p[1], p[2], times[frame.index]);
-            py.allow_threads(|| body(&native, &failed))
+    let call = |p: [f64; 3], frame: Frame| -> u8 {
+        let t = times[frame.index];
+        let callable = match &parts[frame.part] {
+            Part::Native(f) => return f(p[0], p[1], p[2], t),
+            Part::Python(callable) => callable,
+        };
+        if failed.load(Ordering::Relaxed) {
+            return 0;
         }
-        Err(_) => {
-            let callable = |p: [f64; 3], frame: Frame| -> u8 {
-                if failed.load(Ordering::Relaxed) {
-                    return 0;
+        Python::with_gil(|py| {
+            let value = callable
+                .call1(py, ((p[0], p[1], p[2], ()), t))
+                .and_then(|v| v.extract::<i64>(py));
+            match value {
+                Ok(v) => v.clamp(0, 255) as u8,
+                Err(e) => {
+                    failed.store(true, Ordering::Relaxed);
+                    error.lock().unwrap().get_or_insert(e);
+                    0
                 }
-                Python::with_gil(|py| {
-                    let value = field
-                        .call1(py, ((p[0], p[1], p[2], ()), times[frame.index]))
-                        .and_then(|v| v.extract::<i64>(py));
-                    match value {
-                        Ok(v) => v.clamp(0, 255) as u8,
-                        Err(e) => {
-                            failed.store(true, Ordering::Relaxed);
-                            error.lock().unwrap().get_or_insert(e);
-                            0
-                        }
-                    }
-                })
-            };
-            py.allow_threads(|| body(&callable, &failed))
-        }
+            }
+        })
     };
+    let result = py.allow_threads(|| body(&call, &failed));
     if let Some(e) = error.lock().unwrap().take() {
         return Err(e);
     }
@@ -375,14 +395,16 @@ fn with_time_field<T: Send>(
 /// Render a video. `times`, `cameras` and `lights` hold one entry per frame.
 /// Returns `(frames, empty_frames)`.
 #[pyfunction]
+#[pyo3(signature = (fields, filename, times, cameras, lights, options, inside))]
 fn render_video(
     py: Python,
-    field: PyObject,
+    fields: Vec<PyObject>,
     filename: std::path::PathBuf,
     times: Vec<f64>,
     cameras: Vec<PyCamera>,
     lights: Vec<Vec<PyLight>>,
     options: PyVideoOptions,
+    inside: Option<Vec<Vec<[f64; 3]>>>,
 ) -> PyResult<(usize, usize)> {
     let n = times.len();
     if cameras.len() != n || lights.len() != n {
@@ -390,12 +412,20 @@ fn render_video(
             "one camera and light list per frame expected",
         ));
     }
-    let options = options.into_options(n);
+    let mut options = options.into_options(n);
+    if let Some(points) = inside {
+        if points.len() != n || points.iter().any(|p| p.len() != options.parts) {
+            return Err(PyValueError::new_err(
+                "inside must return one point per part",
+            ));
+        }
+        options.inside = Some(Inside::new(move |f| points[f.index][f.part]));
+    }
     let cameras: Vec<Camera> = cameras.into_iter().map(to_camera).collect();
     let lights: Vec<Vec<Light>> = lights.into_iter().map(to_lights).collect::<PyResult<_>>()?;
     let mut interrupt: Option<PyErr> = None;
     let t0 = Instant::now();
-    let result = with_time_field(py, field, &times, |f, failed| {
+    let result = with_time_field(py, fields, &times, |f, failed| {
         let camera = |frame: Frame| cameras[frame.index];
         let lights = |frame: Frame| lights[frame.index].clone();
         render_video_with(f, &camera, &lights, &filename, &options, &mut |done| {
@@ -419,7 +449,7 @@ fn render_video(
 #[pyfunction]
 fn render_frame(
     py: Python,
-    field: PyObject,
+    fields: Vec<PyObject>,
     filename: std::path::PathBuf,
     time: f64,
     camera: PyCamera,
@@ -430,7 +460,7 @@ fn render_frame(
     let camera = to_camera(camera);
     let lights = to_lights(lights)?;
     let frame = options.frame(0);
-    with_time_field(py, field, &[time], |f, failed| {
+    with_time_field(py, fields, &[time], |f, failed| {
         let image = draw_frame(f, &|_| camera, &|_| lights.clone(), frame, &options)?;
         if failed.load(Ordering::Relaxed) {
             return Err(xyzcadrs::Error::Cancelled);
