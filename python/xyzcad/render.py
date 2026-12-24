@@ -33,14 +33,17 @@ def get_installed_version():
     return xyzcadrs.__version__
 
 
-def renderAndSave(func, filename, res=1, params=()):
+def renderAndSave(func, filename, res=1, params=(), *, merge_tol=None):
     """Render ``func`` and write ``filename`` (``*.stl`` / ``*.obj``).
 
     Same call shape as ``xyzcad.render.renderAndSave`` of the original.
     The field is invoked with ``(x, y, z, params)``. Returns the summary
     dict (additive; the original returns None).
+
+    ``merge_tol`` is an extension: a tolerance in mm (e.g. ``1e-5``) merges
+    coplanar polygons before the file is written.
     """
-    return _render_and_save(func, filename, res, params)
+    return _render_and_save(func, filename, res, params, merge_tol=merge_tol)
 
 
 def mesh_surface_function(func, res, params, t0=None):

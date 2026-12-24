@@ -24,6 +24,7 @@
 //! * [`seed`] — find a point on the isosurface
 //! * [`flood`] — walk the whole surface cube by cube
 //! * [`mesh`] — points, edges, cut points, polygons per material
+//! * [`planes`] — optional merging of coplanar polygons before export
 //! * [`tlt`] — the marching cubes triangle lookup table
 //! * [`export`] — binary STL and colored OBJ/MTL writers
 //! * [`validate`] — STL reader and mesh statistics (watertightness, volume)
@@ -37,6 +38,7 @@ pub mod field;
 pub mod flood;
 pub mod math;
 pub mod mesh;
+pub mod planes;
 pub mod render;
 pub mod seed;
 pub mod tlt;
@@ -45,5 +47,6 @@ pub mod validate;
 pub use error::{Error, Result};
 pub use field::Field;
 pub use mesh::{render, MeshResult, Summary};
-pub use render::{render_and_save, render_mesh};
+pub use planes::{MergeStats, DEFAULT_MERGE_TOL};
+pub use render::{render_and_save, render_and_save_with, render_mesh};
 pub use validate::MeshStats;

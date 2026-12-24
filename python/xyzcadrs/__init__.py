@@ -144,7 +144,15 @@ def _adapt(field, params=()):
 
 
 def render_and_save(
-    field, filename, res, params=(), *, min_val=-1000.0, max_val=1000.0, eval_limit=0
+    field,
+    filename,
+    res,
+    params=(),
+    *,
+    min_val=-1000.0,
+    max_val=1000.0,
+    eval_limit=0,
+    merge_tol=None,
 ):
     """Drop-in for ``xyzcad.render.renderAndSave(field, filename, res,
     params)``: same argument order, the field is called with the 4-tuple
@@ -153,6 +161,9 @@ def render_and_save(
     ``materials``, ``cube_points``, ``cube_edges``, ``surface_points``,
     ``filtered_cubes``, ``polygons``, ``repaired_polygons`` and
     ``triangles_written``.
+
+    ``merge_tol`` (mm, e.g. ``1e-5``) merges coplanar polygons into few large
+    triangles before the file is written; ``None`` keeps the raster mesh.
     """
     t0 = _start_log()
     adapted = _adapt(field, params)
@@ -165,13 +176,24 @@ def render_and_save(
         max_val=max_val,
         eval_limit=eval_limit,
         log_offset=log_offset,
+        merge_tol=merge_tol,
     )
 
 
-def render(field, res, params=(), *, min_val=-1000.0, max_val=1000.0, eval_limit=0):
+def render(
+    field,
+    res,
+    params=(),
+    *,
+    min_val=-1000.0,
+    max_val=1000.0,
+    eval_limit=0,
+    merge_tol=None,
+):
     """Render ``field`` and return a dict with ``vertices``, ``groups``,
     ``polygons`` and ``summary`` (no file is written). The field is called
-    with the original 4-tuple convention ``(x, y, z, params)``."""
+    with the original 4-tuple convention ``(x, y, z, params)``. ``merge_tol``
+    merges coplanar polygons, see :func:`render_and_save`."""
     t0 = _start_log()
     adapted = _adapt(field, params)
     log_offset = time.perf_counter() - t0
@@ -182,6 +204,7 @@ def render(field, res, params=(), *, min_val=-1000.0, max_val=1000.0, eval_limit
         max_val=max_val,
         eval_limit=eval_limit,
         log_offset=log_offset,
+        merge_tol=merge_tol,
     )
 
 

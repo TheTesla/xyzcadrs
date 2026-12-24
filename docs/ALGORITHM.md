@@ -118,6 +118,24 @@ Port of `convert_corners2pts`, `coords2relations`, `cutCedgeIdx`,
   repair loops can differ slightly on degenerate fields (same total
   boundary). Well-behaved fields produce 0 repairs.
 
+### Optional: merging planes
+
+`planes::merge_planes` runs between meshing and export when requested:
+
+1. Vertices connected by an edge no longer than `min(tol, 1e-5)` mm are
+   welded; triangles that collapse are dropped.
+2. Planes are grown from the largest unassigned triangle over manifold edges.
+   A triangle joins if its vertices lie within `tol` of the plane and it
+   faces the same way. The plane is re-fitted while growing, but only if all
+   members stay within `tol`.
+3. A vertex surrounded by a single plane is removed, and so is a vertex on a
+   straight border (within `tol`) between exactly two planes. The hole is
+   closed by ear clipping, on both sides of the border at once, which rules
+   out T-junctions. Vertices at open or non-manifold spots stay.
+
+Materials are merged independently, so each group stays closed on its own.
+The `Summary` counters keep describing the raster mesh.
+
 ### 4. Export
 
 - **Binary STL**: fan triangulation per polygon (n − 2 triangles), facet

@@ -34,6 +34,8 @@ generation — the field is just a closure.
 - **Fast** — ~4–5× faster than the warm numba renderer, and ~200× faster
   than a cold start (no compilation step). Cut-point refinement and
   per-material meshing are parallelised with rayon.
+- **Merging of flat faces** (optional) — coplanar polygons become a few large
+  triangles before the file is written; the mesh stays watertight.
 - **Built-in mesh validation** — STL reader + watertightness/volume/bbox
   statistics, exposed as `xyzcadrs validate <file>`.
 
@@ -113,6 +115,37 @@ volume                4186.951 mm3
 bbox x               -9.998 .. 9.998
 ...
 ```
+
+### Merging flat faces
+
+Marching cubes emits at least one polygon per raster cube, even on perfectly
+flat faces. Plane merging removes that surplus before the STL/OBJ is written.
+It is off by default; the tolerance (mm) is the largest allowed distance of a
+vertex from its plane, `1e-5` is a good value for lossless merging:
+
+```console
+$ xyzcadrs render hex-nut --merge-planes -o nut.stl        # tolerance 1e-5
+$ xyzcadrs render hex-nut --merge-planes=0.001 -o nut.stl
+```
+
+```rust
+xyzcadrs::render_and_save_with(&field, "part.stl", 0.2, Some(1e-5))?;
+```
+
+```python
+xyzcadrs.render_and_save(field, "part.stl", 0.2, merge_tol=1e-5)
+```
+
+| Example (default res) | triangles | merged |
+| --- | ---: | ---: |
+| split-box | 49992 | 88 |
+| hex-nut | 57448 | 2796 |
+| rounded-box | 37596 | 4684 |
+| threaded-rod | 156108 | 138380 |
+| sphere | 41816 | 41808 |
+
+Only planes are recognised; curved surfaces keep their triangles unless the
+tolerance is raised above their deviation from flat.
 
 ## Examples
 
