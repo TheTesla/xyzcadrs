@@ -2,6 +2,8 @@
 //! the documentation images.
 
 use crate::field::Field;
+use crate::raster::Camera;
+use crate::video::{CameraFn, Frame, TimeField};
 use std::f64::consts::PI;
 
 /// Solid sphere, radius 10 mm, centered at the origin (the canonical example
@@ -164,3 +166,75 @@ pub const NAMES: [&str; 6] = [
     "split-box",
     "hex-nut",
 ];
+
+/// Animated example: the [`hex_nut`] grows layer by layer like on a 3D
+/// printer (2 mm per second, complete after 3.75 s).
+pub fn printed_nut() -> impl TimeField {
+    let nut = hex_nut();
+    move |p: [f64; 3], frame: Frame| {
+        if p[2] < -3.5 + 2.0 * frame.time {
+            nut(p)
+        } else {
+            0
+        }
+    }
+}
+
+/// Animated example: a torus with six bulges running around the ring, one
+/// revolution in 6 seconds.
+pub fn ripple_torus() -> impl TimeField {
+    |p: [f64; 3], frame: Frame| {
+        let ring = (p[0] * p[0] + p[1] * p[1]).sqrt() - 12.0;
+        let phase = 6.0 * (p[1].atan2(p[0]) - 2.0 * PI * frame.time / 6.0);
+        let tube = 4.0 + 0.8 * phase.sin();
+        u8::from(ring * ring + p[2] * p[2] < tube * tube)
+    }
+}
+
+/// Animated example entry: field, camera and defaults for the CLI.
+pub struct VideoExample {
+    /// One-line description.
+    pub description: &'static str,
+    /// Time-dependent field.
+    pub field: Box<dyn TimeField>,
+    /// Camera as a function of time.
+    pub camera: Box<dyn CameraFn>,
+    /// Suggested resolution in mm.
+    pub res: f64,
+    /// The part stays within `-extent..extent` mm on every axis. A tight
+    /// search volume speeds up fields with air at the origin a lot.
+    pub extent: f64,
+    /// Suggested length in seconds.
+    pub duration: f64,
+}
+
+/// Registry of the animated examples.
+pub fn lookup_video(name: &str) -> Option<VideoExample> {
+    match name {
+        "printed-nut" => Some(VideoExample {
+            description: "hex nut growing layer by layer",
+            field: Box::new(printed_nut()),
+            camera: Box::new(|f: Frame| {
+                Camera::orbit([0.0; 3], 42.0, 20.0 + 24.0 * f.time, 35.0).with_fov(35.0)
+            }),
+            res: 0.2,
+            extent: 10.0,
+            duration: 5.0,
+        }),
+        "ripple-torus" => Some(VideoExample {
+            description: "torus with bulges running around the ring (seamless loop)",
+            field: Box::new(ripple_torus()),
+            camera: Box::new(|f: Frame| {
+                let elevation = 40.0 + 20.0 * (2.0 * PI * f.time / 3.0).sin();
+                Camera::orbit([0.0; 3], 70.0, 0.0, elevation).with_fov(35.0)
+            }),
+            res: 0.3,
+            extent: 20.0,
+            duration: 3.0,
+        }),
+        _ => None,
+    }
+}
+
+/// Names of all animated examples.
+pub const VIDEO_NAMES: [&str; 2] = ["printed-nut", "ripple-torus"];

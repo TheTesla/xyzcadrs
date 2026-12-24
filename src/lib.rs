@@ -29,6 +29,8 @@
 //! * [`export`] — binary STL and colored OBJ/MTL writers
 //! * [`validate`] — STL reader and mesh statistics (watertightness, volume)
 //! * [`render`] — `render_and_save`, the `renderAndSave` counterpart
+//! * [`raster`] — camera, light sources and the software rasterizer
+//! * [`video`] — time-dependent fields rendered to video, no mesh files
 //! * [`examples`] — built-in demo fields
 
 pub mod error;
@@ -39,14 +41,18 @@ pub mod flood;
 pub mod math;
 pub mod mesh;
 pub mod planes;
+pub mod raster;
 pub mod render;
 pub mod seed;
 pub mod tlt;
 pub mod validate;
+pub mod video;
 
 pub use error::{Error, Result};
 pub use field::Field;
 pub use mesh::{render, MeshResult, Summary};
 pub use planes::{MergeStats, DEFAULT_MERGE_TOL};
+pub use raster::{Camera, Image, Light};
 pub use render::{render_and_save, render_and_save_with, render_mesh};
 pub use validate::MeshStats;
+pub use video::{render_frame, render_video, Frame, VideoOptions, VideoSummary};

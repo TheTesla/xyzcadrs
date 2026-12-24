@@ -69,6 +69,13 @@ API (module `xyzcadrs`):
 | `render(field, res, ...)` | render; returns dict with `vertices`, `groups`, `polygons`, `summary` |
 | `validate(path, weld_decimals=5)` | STL statistics (watertight, volume, bbox) |
 | `write_stl(path, vertices, polygons)` / `write_obj(path_base, vertices, groups)` | export previously rendered data |
+| `render_video(field, filename, res, camera, lights=None, params=(), *, duration \| frames, fps=25, ...)` | animate `field(p, t)` to a video; returns `frames` and `empty_frames` |
+| `render_frame(field, filename, res, camera, lights=None, params=(), *, t=0, ...)` | single PNG image at time `t` |
+
+For videos, a native field (object with `address`) has the signature
+`uint8_t f(double x, double y, double z, double t)`. `camera(t)` and
+`lights(t)` are ordinary Python functions, evaluated once per frame before
+rendering starts.
 
 Build & test (Python ≥ 3.9, numba + numpy for the njit path):
 

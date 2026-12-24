@@ -75,6 +75,59 @@ pub struct MeshResult {
     pub summary: Summary,
 }
 
+/// Move the seed to the centre of a nearby cube of the fixed lattice that is
+/// cut by the surface. The seed itself is only accurate to about one cube, so
+/// the neighbourhood is searched, nearest cubes first. Falls back to the
+/// original seed if no cube close by is cut.
+fn snap_seed(f: &dyn Field, seed: [f64; 3], res: f64) -> [f64; 3] {
+    // The flood fill steps by `res` rounded to the 4-decimal grid. The offset
+    // keeps lattice planes off round coordinates, where parts tend to have
+    // faces (points exactly on a face produce sliver triangles).
+    let step = rnd(res);
+    if step <= 0.0 {
+        return seed;
+    }
+    let offset = rnd(0.382 * step);
+    let base = seed.map(|c| ((c - offset) / step).floor());
+    let mut around: Vec<[i32; 3]> = Vec::with_capacity(125);
+    for x in -2..=2 {
+        for y in -2..=2 {
+            for z in -2..=2 {
+                around.push([x, y, z]);
+            }
+        }
+    }
+    around.sort_by_key(|d| d.iter().map(|c| c * c).sum::<i32>());
+    for d in around {
+        let low: [f64; 3] =
+            std::array::from_fn(|a| rnd((base[a] + f64::from(d[a])) * step + offset));
+        let corner = |i: usize| {
+            f([
+                if i & 4 != 0 {
+                    rnd(low[0] + res)
+                } else {
+                    low[0]
+                },
+                if i & 2 != 0 {
+                    rnd(low[1] + res)
+                } else {
+                    low[1]
+                },
+                if i & 1 != 0 {
+                    rnd(low[2] + res)
+                } else {
+                    low[2]
+                },
+            ])
+        };
+        let first = corner(0);
+        if (1..8).any(|i| corner(i) != first) {
+            return low.map(|c| c + res / 2.0);
+        }
+    }
+    seed
+}
+
 /// Render the isosurface of `f` at resolution `res`.
 ///
 /// `min_val`/`max_val` bound the axis-aligned search cube for the initial
@@ -101,6 +154,40 @@ pub fn render_with_log_offset(
     eval_limit: usize,
     log_offset: f64,
 ) -> Result<MeshResult> {
+    render_impl(
+        f,
+        res,
+        min_val,
+        max_val,
+        eval_limit,
+        Some(log_offset),
+        false,
+    )
+}
+
+/// Silent render on a raster lattice that is fixed in space instead of being
+/// anchored at the seed point. Frames of an animation share one lattice this
+/// way, so the discretisation does not jitter from frame to frame.
+pub(crate) fn render_fixed_lattice(
+    f: &(dyn Field + Sync),
+    res: f64,
+    min_val: f64,
+    max_val: f64,
+    eval_limit: usize,
+) -> Result<MeshResult> {
+    render_impl(f, res, min_val, max_val, eval_limit, None, true)
+}
+
+/// Shared pipeline; `log_offset = None` silences the stage log.
+fn render_impl(
+    f: &(dyn Field + Sync),
+    res: f64,
+    min_val: f64,
+    max_val: f64,
+    eval_limit: usize,
+    log_offset: Option<f64>,
+    fixed_lattice: bool,
+) -> Result<MeshResult> {
     if res <= 0.0 || res.is_nan() {
         return Err(crate::error::Error::InvalidResolution(res));
     }
@@ -111,10 +198,17 @@ pub fn render_with_log_offset(
     // front end continue one clock across pre-render work (e.g. the Python
     // binding's field-trampoline compilation).
     let t0 = Instant::now();
-    let log = |msg: &str| println!("[{:9.4}] {}", t0.elapsed().as_secs_f64() + log_offset, msg);
+    let log = |msg: &str| {
+        if let Some(offset) = log_offset {
+            println!("[{:9.4}] {}", t0.elapsed().as_secs_f64() + offset, msg);
+        }
+    };
 
     log("Searching initial point on surface");
-    let seed = find_surface_pnt(f, min_val, max_val, res, eval_limit)?;
+    let mut seed = find_surface_pnt(f, min_val, max_val, res, eval_limit)?;
+    if fixed_lattice {
+        seed = snap_seed(f, seed, res);
+    }
     log("Walking over entire surface");
     let flooded = get_surface(f, seed, res);
 
@@ -386,6 +480,24 @@ mod tests {
                 if (a ^ b).is_power_of_two() {
                     assert!(seen.contains(&(a, b)), "missing edge {a}-{b}");
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn fixed_lattice_does_not_depend_on_the_seed() {
+        // Grow a sphere: every vertex must lie on a lattice line, i.e. have
+        // at least two coordinates on the common lattice.
+        for r in [9.0, 9.37, 10.1, 11.73] {
+            let ball = move |p: [f64; 3]| u8::from(r * r > p[0] * p[0] + p[1] * p[1] + p[2] * p[2]);
+            let mesh = super::render_fixed_lattice(&ball, 0.5, -1000.0, 1000.0, 0).unwrap();
+            assert!(mesh.vertices.len() > 1000);
+            for v in &mesh.vertices {
+                let on_lattice = v.iter().filter(|&&c| {
+                    let u = (c - 0.191) / 0.5;
+                    (u - u.round()).abs() < 1e-6
+                });
+                assert!(on_lattice.count() >= 2, "r {r}: {v:?} off the lattice");
             }
         }
     }

@@ -52,6 +52,10 @@ __all__ = [
     "write_stl",
     "write_obj",
     "NumbaField",
+    "render_video",
+    "render_frame",
+    "Camera",
+    "Light",
 ]
 
 _ORIGINAL_VERSION = "0.7.3"
@@ -229,3 +233,6 @@ def write_obj(path_base, vertices, groups):
         (g["material"], g["polygons"]) if isinstance(g, dict) else g for g in groups
     ]
     return _write_obj_native(path_base, vertices, normalized)
+
+
+from .video import Camera, Light, render_frame, render_video  # noqa: E402
