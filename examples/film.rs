@@ -3,12 +3,13 @@
 //!
 //! All poses are functions of time. They are computed once per frame and
 //! shared by the fields, which blend simple shapes into characters.
+mod shapes;
+
+use shapes::*;
 use std::f64::consts::{PI, TAU};
 use xyzcadrs::raster::Style;
 use xyzcadrs::video::Inside;
 use xyzcadrs::{render_video, Camera, Frame, Light, VideoOptions};
-
-type V = [f64; 3];
 
 const LENGTH: f64 = 38.0;
 const FPS: f64 = 24.0;
@@ -62,90 +63,6 @@ fn colors() -> Vec<(u8, V)> {
         (SHIRT, [0.80, 0.86, 0.55]),
         (VIOLET, [0.65, 0.45, 0.80]),
     ]
-}
-
-// ------------------------------------------------------------------ vectors
-fn add(a: V, b: V) -> V {
-    [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
-}
-fn sub(a: V, b: V) -> V {
-    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
-}
-fn mul(a: V, s: f64) -> V {
-    a.map(|c| c * s)
-}
-fn len(a: V) -> f64 {
-    (a[0] * a[0] + a[1] * a[1] + a[2] * a[2]).sqrt()
-}
-fn mix(a: V, b: V, u: f64) -> V {
-    add(a, mul(sub(b, a), u))
-}
-/// Rotate by `a` around the z axis (x towards y).
-fn yaw([x, y, z]: V, a: f64) -> V {
-    let (s, c) = a.sin_cos();
-    [c * x - s * y, s * x + c * y, z]
-}
-/// Rotate by `a` around the y axis (x towards z).
-fn pitch([x, y, z]: V, a: f64) -> V {
-    let (s, c) = a.sin_cos();
-    [c * x - s * z, y, s * x + c * z]
-}
-/// Rotate by `a` around the x axis (y towards z).
-fn roll([x, y, z]: V, a: f64) -> V {
-    let (s, c) = a.sin_cos();
-    [x, c * y - s * z, s * y + c * z]
-}
-/// Smooth step from 0 at `a` to 1 at `b`.
-fn ease(t: f64, a: f64, b: f64) -> f64 {
-    let u = ((t - a) / (b - a)).clamp(0.0, 1.0);
-    u * u * (3.0 - 2.0 * u)
-}
-/// Smooth bump: 1 between `b` and `c`.
-fn during(t: f64, a: f64, b: f64, c: f64, d: f64) -> f64 {
-    ease(t, a, b) * (1.0 - ease(t, c, d))
-}
-
-// ------------------------------------------------------------------- shapes
-fn ball(p: V, c: V, r: f64) -> f64 {
-    len(sub(p, c)) - r
-}
-/// Capsule whose radius changes from `ra` to `rb`.
-fn limb(p: V, a: V, b: V, ra: f64, rb: f64) -> f64 {
-    let (pa, ba) = (sub(p, a), sub(b, a));
-    let dot = pa[0] * ba[0] + pa[1] * ba[1] + pa[2] * ba[2];
-    let l2 = ba[0] * ba[0] + ba[1] * ba[1] + ba[2] * ba[2];
-    let u = (dot / l2.max(1e-9)).clamp(0.0, 1.0);
-    len(sub(pa, mul(ba, u))) - (ra + (rb - ra) * u)
-}
-fn egg(p: V, c: V, r: V) -> f64 {
-    let d = sub(p, c);
-    let k = len([d[0] / r[0], d[1] / r[1], d[2] / r[2]]);
-    (k - 1.0) * r[0].min(r[1]).min(r[2])
-}
-
-/// Smooth union of colored shapes.
-struct Blend {
-    d: f64,
-    m: u8,
-}
-impl Blend {
-    fn new() -> Self {
-        Blend { d: 1e9, m: 0 }
-    }
-    fn put(&mut self, d: f64, m: u8, k: f64) {
-        let h = (k - (self.d - d).abs()).max(0.0) / k.max(1e-9);
-        if d < self.d {
-            self.m = m;
-        }
-        self.d = self.d.min(d) - h * h * k / 4.0;
-    }
-    fn material(&self) -> u8 {
-        if self.d < 0.0 {
-            self.m
-        } else {
-            0
-        }
-    }
 }
 
 /// Position and heading of an actor.

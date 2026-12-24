@@ -217,7 +217,8 @@ $ xyzcadrs video ripple-torus --size 640x480 -o torus.gif
 - **Several parts:** pass a list of fields in Python, or set `parts` in Rust
   and distinguish them by `frame.part`. The parts move independently;
   `examples/engine.rs` assembles an engine from ten of them,
-  `examples/film.rs` is a short film with people and animals. Each part can
+  `examples/film.rs` is a short film with people and animals,
+  `examples/tefillin.rs` shows a man putting on tefillin. Each part can
   have its own resolution (`part_res`, Python: a list as `res`). A function
   that names a point `inside` each part saves the search for its surface.
 - **Limitation:** each part is one connected surface. If a part splits during
