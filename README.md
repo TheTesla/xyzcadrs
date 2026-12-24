@@ -213,8 +213,11 @@ $ xyzcadrs video ripple-torus --size 640x480 -o torus.gif
 - **Speed:** all CPU threads work on different frames. If the origin lies in
   air, set the search volume (`min_val`/`max_val`) to the size of the part:
   the surface is searched anew for every frame.
-- **Limitation:** as in every render, only one connected surface is drawn. If
-  a part splits during the animation, only one of the pieces stays visible.
+- **Several parts:** pass a list of fields in Python, or set `parts` in Rust
+  and distinguish them by `frame.part`. The parts move independently;
+  `examples/engine.rs` assembles an engine from ten of them.
+- **Limitation:** each part is one connected surface. If a part splits during
+  the animation, only one of the pieces stays visible.
 
 `render_frame` renders a single image, which is handy to check camera and
 lights first.

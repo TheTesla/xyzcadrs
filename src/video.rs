@@ -33,7 +33,7 @@ use std::time::Instant;
 use rayon::prelude::*;
 
 use crate::error::{Error, Result};
-use crate::mesh::render_fixed_lattice;
+use crate::mesh::{render_fixed_lattice, MeshResult};
 use crate::raster::{rasterize, Camera, Image, Light, Style};
 use crate::render::{DEFAULT_EVAL_LIMIT, DEFAULT_MAX_VAL, DEFAULT_MIN_VAL};
 
@@ -44,6 +44,9 @@ pub struct Frame {
     pub index: usize,
     /// Time in seconds: `index / fps`.
     pub time: f64,
+    /// Number of the part the field is asked for, below
+    /// [`VideoOptions::parts`]. Always 0 for camera and lights.
+    pub part: usize,
 }
 
 /// Time-dependent material field: like [`crate::Field`] plus the frame.
@@ -65,6 +68,10 @@ pub struct VideoOptions {
     pub frames: usize,
     /// Frames per second.
     pub fps: f64,
+    /// Number of separate parts in the scene. Each part is meshed on its
+    /// own (one connected surface each) with its number in [`Frame::part`],
+    /// so parts may move independently, touch or overlap.
+    pub parts: usize,
     /// Raster resolution of the meshes in mm.
     pub res: f64,
     /// Image size, antialiasing and colors.
@@ -90,6 +97,7 @@ impl Default for VideoOptions {
         VideoOptions {
             frames: 100,
             fps: 25.0,
+            parts: 1,
             res: 0.5,
             style: Style::default(),
             min_val: DEFAULT_MIN_VAL,
@@ -107,6 +115,7 @@ impl VideoOptions {
         Frame {
             index,
             time: index as f64 / self.fps,
+            part: 0,
         }
     }
 
@@ -119,6 +128,9 @@ impl VideoOptions {
         }
         if self.res <= 0.0 || self.res.is_nan() {
             return Err(Error::InvalidResolution(self.res));
+        }
+        if self.parts == 0 {
+            return Err(Error::InvalidVideo("a scene needs at least 1 part".into()));
         }
         self.style.check()
     }
@@ -154,6 +166,17 @@ pub fn render_frame(
     draw(field, camera, lights, frame, options).map(|(img, _)| img)
 }
 
+/// Add the material groups of `part` to `scene`, which is only drawn: the
+/// merged polygon list and the counters stay those of the first part.
+fn append(scene: &mut MeshResult, part: MeshResult) {
+    let shift = scene.vertices.len() as u32;
+    scene.vertices.extend(part.vertices);
+    for (material, mut polys) in part.groups {
+        polys.iter_mut().flatten().for_each(|v| *v += shift);
+        scene.groups.push((material, polys));
+    }
+}
+
 /// The image of a frame and whether it is empty.
 fn draw(
     field: &dyn TimeField,
@@ -162,12 +185,18 @@ fn draw(
     frame: Frame,
     o: &VideoOptions,
 ) -> Result<(Image, bool)> {
-    let f = |p: [f64; 3]| field(p, frame);
-    let mesh = match render_fixed_lattice(&f, o.res, o.min_val, o.max_val, o.eval_limit) {
-        Ok(mesh) => Some(mesh),
-        Err(Error::NoSolidFound { .. }) => None,
-        Err(e) => return Err(e),
-    };
+    let mut mesh: Option<MeshResult> = None;
+    for part in 0..o.parts {
+        let f = |p: [f64; 3]| field(p, Frame { part, ..frame });
+        match render_fixed_lattice(&f, o.res, o.min_val, o.max_val, o.eval_limit) {
+            Ok(m) => match &mut mesh {
+                Some(scene) => append(scene, m),
+                None => mesh = Some(m),
+            },
+            Err(Error::NoSolidFound { .. }) => {} // part not in the scene
+            Err(e) => return Err(e),
+        }
+    }
     let img = rasterize(mesh.as_ref(), &camera(frame), &lights(frame), &o.style)?;
     Ok((img, mesh.is_none()))
 }
