@@ -186,3 +186,13 @@ Additional structural invariants tested:
   represent; the repair stage closes the resulting boundary loops, but
   heavily degenerate fields keep defects. Avoid zero-width features or
   lower the resolution.
+
+## Video frames
+
+Every frame runs the pipeline above for `f(·, t)` and is then drawn by a
+software rasterizer (`src/raster.rs`: z-buffer, Blinn-Phong shading, smooth
+normals within the crease angle, supersampling). One difference to a file
+render: the raster lattice is not anchored at the seed but fixed in space.
+Otherwise it would shift whenever the seed moves, and edges would flicker
+from frame to frame. The parity with the Python original concerns
+`render`/`render_and_save` only, which are unchanged.

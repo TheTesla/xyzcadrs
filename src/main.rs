@@ -7,6 +7,7 @@ use xyzcadrs::export::write_obj;
 use xyzcadrs::mesh::render;
 use xyzcadrs::render::{check_merge_tol, merge_message, report};
 use xyzcadrs::validate::{read_stl, stats};
+use xyzcadrs::video::{default_lights, render_video, Frame, VideoOptions};
 
 #[derive(Parser)]
 #[command(
@@ -47,6 +48,33 @@ enum Command {
         )]
         merge_planes: Option<f64>,
     },
+    /// Render an animated built-in example to a video, without mesh files.
+    Video {
+        /// Name of the animated example (see `list`).
+        example: String,
+        /// Output file: `*.mp4`, `*.mov`, `*.mkv`, `*.webm`, `*.gif` (need
+        /// ffmpeg) or an image sequence such as `frame_%04d.png`.
+        #[arg(short, long, default_value = "output.mp4")]
+        out: String,
+        /// Raster resolution in mm (smaller = finer = slower).
+        #[arg(short, long)]
+        res: Option<f64>,
+        /// Frames per second.
+        #[arg(long, default_value_t = 25.0)]
+        fps: f64,
+        /// Length in seconds.
+        #[arg(short, long)]
+        duration: Option<f64>,
+        /// Image size in pixels.
+        #[arg(short, long, value_name = "WxH", default_value = "1280x720", value_parser = parse_size)]
+        size: (u32, u32),
+        /// Antialiasing: N x N samples per pixel.
+        #[arg(long, value_name = "N", default_value_t = 2)]
+        samples: u32,
+        /// Frames computed at the same time (0 = one per CPU thread).
+        #[arg(short, long, default_value_t = 0)]
+        parallel: usize,
+    },
     /// Validate an STL file: watertightness, volume, bounding box.
     Validate {
         /// Path to the STL file (binary or ASCII).
@@ -57,6 +85,12 @@ enum Command {
     },
 }
 
+fn parse_size(s: &str) -> Result<(u32, u32), String> {
+    s.split_once('x')
+        .and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)))
+        .ok_or_else(|| "expected WIDTHxHEIGHT, e.g. 1280x720".to_string())
+}
+
 fn main() {
     let cli = Cli::parse();
     match cli.command {
@@ -65,6 +99,11 @@ fn main() {
             for name in xyzcadrs::examples::NAMES {
                 let (desc, _, res) = xyzcadrs::examples::lookup(name).unwrap();
                 println!("  {name:>14}  res {res:<5} {desc}");
+            }
+            println!("animated examples (`xyzcadrs video`):");
+            for name in xyzcadrs::examples::VIDEO_NAMES {
+                let e = xyzcadrs::examples::lookup_video(name).unwrap();
+                println!("  {name:>14}  res {:<5} {}", e.res, e.description);
             }
         }
         Command::Render {
@@ -122,6 +161,41 @@ fn main() {
                     eprintln!("render failed: {e}");
                     std::process::exit(1);
                 }
+            }
+        }
+        Command::Video {
+            example,
+            out,
+            res,
+            fps,
+            duration,
+            size,
+            samples,
+            parallel,
+        } => {
+            let Some(e) = xyzcadrs::examples::lookup_video(&example) else {
+                eprintln!("unknown animated example '{example}' (see `xyzcadrs list`)");
+                std::process::exit(2);
+            };
+            let mut options = VideoOptions {
+                frames: (duration.unwrap_or(e.duration) * fps).round() as usize,
+                fps,
+                res: res.unwrap_or(e.res),
+                min_val: -e.extent,
+                max_val: e.extent,
+                parallel,
+                ..VideoOptions::default()
+            };
+            (options.style.width, options.style.height) = size;
+            options.style.samples = samples;
+            println!(
+                "rendering {example}: {}, res {} mm, {} frames",
+                e.description, options.res, options.frames
+            );
+            let lights = |f: Frame| default_lights(&(e.camera)(f));
+            if let Err(err) = render_video(&*e.field, &*e.camera, &lights, &out, &options) {
+                eprintln!("video failed: {err}");
+                std::process::exit(1);
             }
         }
         Command::Validate {

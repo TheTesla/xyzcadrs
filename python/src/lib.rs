@@ -19,16 +19,23 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
-use pyo3::exceptions::PyValueError;
+use pyo3::exceptions::{PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList};
 
 use xyzcadrs::field::Field;
 use xyzcadrs::mesh::{render_with_log_offset, MeshResult};
+use xyzcadrs::raster::{LightKind, Style};
 use xyzcadrs::render::{check_merge_tol, merge_message};
 use xyzcadrs::validate::{read_stl, stats};
+use xyzcadrs::video::{render_video_with, Frame, TimeField, VideoOptions};
+use xyzcadrs::{render_frame as draw_frame, Camera, Light};
 
 type RawFieldFn = extern "C" fn(f64, f64, f64) -> u8;
+
+/// Native time-dependent field: `uint8_t f(double x, double y, double z,
+/// double t)`.
+type RawTimeFieldFn = extern "C" fn(f64, f64, f64, f64) -> u8;
 
 /// Stage log with elapsed seconds plus a front-end offset, same format as
 /// the Rust front ends and the Python original.
@@ -199,11 +206,7 @@ fn render_and_save(
             let base = &filename[..filename.len() - 4];
             let written = xyzcadrs::export::write_obj(base, &mesh.vertices, &mesh.groups)
                 .map_err(|e| PyValueError::new_err(e.to_string()))?;
-            log(
-                t0,
-                log_offset,
-                &format!("wrote {base}.obj (+ .mtl)"),
-            );
+            log(t0, log_offset, &format!("wrote {base}.obj (+ .mtl)"));
             written
         } else {
             let stem = filename.strip_suffix(".stl").unwrap_or(&filename);
@@ -239,6 +242,201 @@ fn render(
         render_merged(f, res, min_val, max_val, eval_limit, log_offset, merge_tol)
     })?;
     mesh_to_dict(py, &mesh)
+}
+
+/// Camera as passed by the Python package: position, target, up, fov.
+type PyCamera = ([f64; 3], [f64; 3], [f64; 3], f64);
+/// Light: kind (`ambient`, `directional`, `point`), placement, color.
+type PyLight = (String, [f64; 3], [f64; 3]);
+
+/// Video settings, passed as one dict by the Python package.
+#[derive(FromPyObject)]
+#[pyo3(from_item_all)]
+struct PyVideoOptions {
+    fps: f64,
+    res: f64,
+    width: u32,
+    height: u32,
+    samples: u32,
+    background: [f64; 3],
+    colors: Vec<(u8, [f64; 3])>,
+    crease_angle: f64,
+    min_val: f64,
+    max_val: f64,
+    eval_limit: usize,
+    parallel: usize,
+    ffmpeg: Option<std::path::PathBuf>,
+}
+
+impl PyVideoOptions {
+    fn into_options(self, frames: usize) -> VideoOptions {
+        VideoOptions {
+            frames,
+            fps: self.fps,
+            res: self.res,
+            style: Style {
+                width: self.width,
+                height: self.height,
+                samples: self.samples,
+                background: self.background,
+                colors: self.colors,
+                crease_angle: self.crease_angle,
+            },
+            min_val: self.min_val,
+            max_val: self.max_val,
+            eval_limit: self.eval_limit,
+            parallel: self.parallel,
+            ffmpeg: self.ffmpeg,
+        }
+    }
+}
+
+fn to_camera((position, target, up, fov): PyCamera) -> Camera {
+    Camera {
+        position,
+        target,
+        up,
+        fov,
+    }
+}
+
+fn to_lights(lights: Vec<PyLight>) -> PyResult<Vec<Light>> {
+    lights
+        .into_iter()
+        .map(|(kind, at, color)| {
+            let kind = match kind.as_str() {
+                "ambient" => LightKind::Ambient,
+                "directional" => LightKind::Directional(at),
+                "point" => LightKind::Point(at),
+                _ => {
+                    return Err(PyValueError::new_err(format!(
+                        "unknown light kind '{kind}'"
+                    )))
+                }
+            };
+            Ok(Light { kind, color })
+        })
+        .collect()
+}
+
+/// Run `body` with a time-dependent field and without the GIL. `times[i]` is
+/// the value passed to the field for frame `i`. `body` also receives a flag
+/// that is set as soon as the field has raised a Python exception.
+fn with_time_field<T: Send>(
+    py: Python,
+    field: PyObject,
+    times: &[f64],
+    body: impl FnOnce(&dyn TimeField, &AtomicBool) -> xyzcadrs::Result<T> + Send,
+) -> PyResult<T> {
+    let failed = AtomicBool::new(false);
+    let error: Mutex<Option<PyErr>> = Mutex::new(None);
+    let result = match field.getattr(py, "address") {
+        Ok(address) => {
+            let address: usize = address.extract(py)?;
+            if address == 0 {
+                return Err(PyValueError::new_err("field.address is 0"));
+            }
+            let f: RawTimeFieldFn = unsafe { std::mem::transmute(address) };
+            let native = |p: [f64; 3], frame: Frame| f(p[0], p[1], p[2], times[frame.index]);
+            py.allow_threads(|| body(&native, &failed))
+        }
+        Err(_) => {
+            let callable = |p: [f64; 3], frame: Frame| -> u8 {
+                if failed.load(Ordering::Relaxed) {
+                    return 0;
+                }
+                Python::with_gil(|py| {
+                    let value = field
+                        .call1(py, ((p[0], p[1], p[2], ()), times[frame.index]))
+                        .and_then(|v| v.extract::<i64>(py));
+                    match value {
+                        Ok(v) => v.clamp(0, 255) as u8,
+                        Err(e) => {
+                            failed.store(true, Ordering::Relaxed);
+                            error.lock().unwrap().get_or_insert(e);
+                            0
+                        }
+                    }
+                })
+            };
+            py.allow_threads(|| body(&callable, &failed))
+        }
+    };
+    if let Some(e) = error.lock().unwrap().take() {
+        return Err(e);
+    }
+    result.map_err(|e| match e {
+        xyzcadrs::Error::Io(e) => e.into(),
+        xyzcadrs::Error::Encoder(_) => PyRuntimeError::new_err(e.to_string()),
+        _ => PyValueError::new_err(e.to_string()),
+    })
+}
+
+/// Render a video. `times`, `cameras` and `lights` hold one entry per frame.
+/// Returns `(frames, empty_frames)`.
+#[pyfunction]
+fn render_video(
+    py: Python,
+    field: PyObject,
+    filename: std::path::PathBuf,
+    times: Vec<f64>,
+    cameras: Vec<PyCamera>,
+    lights: Vec<Vec<PyLight>>,
+    options: PyVideoOptions,
+) -> PyResult<(usize, usize)> {
+    let n = times.len();
+    if cameras.len() != n || lights.len() != n {
+        return Err(PyValueError::new_err(
+            "one camera and light list per frame expected",
+        ));
+    }
+    let options = options.into_options(n);
+    let cameras: Vec<Camera> = cameras.into_iter().map(to_camera).collect();
+    let lights: Vec<Vec<Light>> = lights.into_iter().map(to_lights).collect::<PyResult<_>>()?;
+    let mut interrupt: Option<PyErr> = None;
+    let t0 = Instant::now();
+    let result = with_time_field(py, field, &times, |f, failed| {
+        let camera = |frame: Frame| cameras[frame.index];
+        let lights = |frame: Frame| lights[frame.index].clone();
+        render_video_with(f, &camera, &lights, &filename, &options, &mut |done| {
+            if done > 0 {
+                log(t0, 0.0, &format!("frame {done}/{n}"));
+            }
+            // Ctrl-C stops the video between two batches of frames.
+            interrupt = Python::with_gil(|py| py.check_signals()).err();
+            interrupt.is_none() && !failed.load(Ordering::Relaxed)
+        })
+    });
+    if let Some(e) = interrupt {
+        return Err(e);
+    }
+    let summary = result?;
+    log(t0, 0.0, &format!("wrote {}", filename.display()));
+    Ok((summary.frames, summary.empty_frames))
+}
+
+/// Render the single image at `time` to a PNG file.
+#[pyfunction]
+fn render_frame(
+    py: Python,
+    field: PyObject,
+    filename: std::path::PathBuf,
+    time: f64,
+    camera: PyCamera,
+    lights: Vec<PyLight>,
+    options: PyVideoOptions,
+) -> PyResult<()> {
+    let options = options.into_options(1);
+    let camera = to_camera(camera);
+    let lights = to_lights(lights)?;
+    let frame = options.frame(0);
+    with_time_field(py, field, &[time], |f, failed| {
+        let image = draw_frame(f, &|_| camera, &|_| lights.clone(), frame, &options)?;
+        if failed.load(Ordering::Relaxed) {
+            return Err(xyzcadrs::Error::Cancelled);
+        }
+        image.write_png(&filename)
+    })
 }
 
 /// Validate an STL file. Returns a dict with `triangles`, `vertices`,
@@ -300,6 +498,8 @@ fn convert_vertices(vertices: Vec<Vec<f64>>) -> PyResult<Vec<[f64; 3]>> {
 fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(render_and_save, m)?)?;
     m.add_function(wrap_pyfunction!(render, m)?)?;
+    m.add_function(wrap_pyfunction!(render_video, m)?)?;
+    m.add_function(wrap_pyfunction!(render_frame, m)?)?;
     m.add_function(wrap_pyfunction!(validate, m)?)?;
     m.add_function(wrap_pyfunction!(write_stl, m)?)?;
     m.add_function(wrap_pyfunction!(write_obj, m)?)?;

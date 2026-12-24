@@ -30,6 +30,18 @@ pub enum Error {
     #[error("merge tolerance must be positive and finite, got {0}")]
     InvalidTolerance(f64),
 
+    /// Invalid video options, camera or light source.
+    #[error("invalid video setup: {0}")]
+    InvalidVideo(String),
+
+    /// The external video encoder could not be started or failed.
+    #[error("video encoder: {0}")]
+    Encoder(String),
+
+    /// The progress callback stopped the video.
+    #[error("video rendering was cancelled")]
+    Cancelled,
+
     /// Wrapped I/O error while writing an output file.
     #[error("I/O error: {0}")]
     Io(#[from] io::Error),

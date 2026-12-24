@@ -36,6 +36,9 @@ generation — the field is just a closure.
   per-material meshing are parallelised with rayon.
 - **Merging of flat faces** (optional) — coplanar polygons become a few large
   triangles before the file is written; the mesh stays watertight.
+- **Video rendering** — animate a field over time; camera and light sources
+  are functions of time as well. Frames are computed in parallel and no
+  STL/OBJ is written.
 - **Built-in mesh validation** — STL reader + watertightness/volume/bbox
   statistics, exposed as `xyzcadrs validate <file>`.
 
@@ -146,6 +149,75 @@ xyzcadrs.render_and_save(field, "part.stl", 0.2, merge_tol=1e-5)
 
 Only planes are recognised; curved surfaces keep their triangles unless the
 tolerance is raised above their deviation from flat.
+
+### Rendering videos
+
+![Hex nut growing layer by layer](docs/images/printed_nut.gif)
+
+Three stateless functions of time describe an animation: the field gets the
+point in time as an additional parameter, a second function returns the
+camera position and orientation, a third one the light sources. The meshes
+stay in memory, no STL or OBJ is written.
+
+```rust
+use xyzcadrs::{render_video, Camera, Frame, Light, VideoOptions};
+
+// frame.time = seconds, frame.index = frame number
+let field = |p: [f64; 3], frame: Frame| {
+    let r = 5.0 + frame.time;
+    u8::from(p[0] * p[0] + p[1] * p[1] + p[2] * p[2] < r * r)
+};
+let camera = |frame: Frame| Camera::orbit([0.0; 3], 50.0, 36.0 * frame.time, 25.0);
+let lights = |_: Frame| vec![
+    Light::ambient(0.2),
+    Light::directional([-1.0, -0.5, -1.0], 0.8),
+];
+let options = VideoOptions { frames: 100, fps: 25.0, res: 0.3, ..Default::default() };
+render_video(&field, &camera, &lights, "ball.mp4", &options)?;
+```
+
+```python
+from numba import njit
+from xyzcadrs import Camera, Light, render_video
+
+@njit
+def field(p, t):                      # t in seconds
+    x, y, z = p[:3]
+    return 1 if x*x + y*y + z*z < (5.0 + t)**2 else 0
+
+def camera(t):
+    return Camera.orbit((0, 0, 0), 50, azimuth=36*t, elevation=25)
+
+def lights(t):
+    return [Light.ambient(0.2), Light.directional((-1, -0.5, -1), 0.8)]
+
+render_video(field, "ball.mp4", 0.3, camera, lights, duration=4, fps=25)
+```
+
+With `time_unit="frames"` the Python functions receive the frame number
+instead of seconds. The CLI renders the animated built-in examples:
+
+```console
+$ xyzcadrs video printed-nut -o nut.mp4
+$ xyzcadrs video ripple-torus --size 640x480 -o torus.gif
+```
+
+- **Formats:** `.mp4`, `.mov`, `.mkv`, `.webm` and `.gif` need the program
+  [ffmpeg](https://ffmpeg.org) in the `PATH`. A pattern such as
+  `frame_%04d.png` writes single images without it.
+- **Camera:** `Camera::look_at(position, target)`,
+  `looking_along(position, direction)` or `orbit(target, distance, azimuth,
+  elevation)`; field of view and up direction are adjustable.
+- **Lights:** ambient, directional and point lights, each with its own color.
+  Lights do not cast shadows.
+- **Speed:** all CPU threads work on different frames. If the origin lies in
+  air, set the search volume (`min_val`/`max_val`) to the size of the part:
+  the surface is searched anew for every frame.
+- **Limitation:** as in every render, only one connected surface is drawn. If
+  a part splits during the animation, only one of the pieces stays visible.
+
+`render_frame` renders a single image, which is handy to check camera and
+lights first.
 
 ## Examples
 
