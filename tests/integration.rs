@@ -242,3 +242,99 @@ fn hex_nut_is_watertight_and_matches_python() {
     );
     std::fs::remove_file(&dir).ok();
 }
+
+fn stats_of(vertices: &[[f64; 3]], polygons: &[Vec<u32>]) -> xyzcadrs::MeshStats {
+    let tris: Vec<[[f64; 3]; 3]> = xyzcadrs::export::polygons_to_triangles(polygons)
+        .iter()
+        .map(|t| t.map(|v| vertices[v as usize].map(|c| c as f32 as f64)))
+        .collect();
+    stats(&tris, 5)
+}
+
+/// Number of directed polygon edges without a counterpart.
+fn open_edges(polygons: &[Vec<u32>]) -> usize {
+    let edges: std::collections::HashSet<(u32, u32)> = polygons
+        .iter()
+        .flat_map(|p| (0..p.len()).map(|i| (p[i], p[(i + 1) % p.len()])))
+        .collect();
+    edges
+        .iter()
+        .filter(|&&(a, b)| !edges.contains(&(b, a)))
+        .count()
+}
+
+/// Box of 10 x 6 x 4 mm with a square 2 x 2 mm through hole along z, turned
+/// by `angle` around two axes.
+fn drilled_box(angle: f64) -> impl Fn([f64; 3]) -> u8 {
+    let (s, c) = angle.sin_cos();
+    move |[x, y, z]| {
+        let (x, y) = (c * x - s * y, s * x + c * y);
+        let (y, z) = (c * y - s * z, s * y + c * z);
+        let solid = x.abs() < 5.0 && y.abs() < 3.0 && z.abs() < 2.0;
+        let hole = (x - 1.0).abs() < 1.0 && y.abs() < 1.0;
+        (solid && !hole) as u8
+    }
+}
+
+#[test]
+fn merging_planes_keeps_the_solid() {
+    for angle in [0.0, 0.3, 1.0] {
+        for res in [0.37, 0.23] {
+            let mut r = render(&drilled_box(angle), res, -100.0, 100.0, 0).unwrap();
+            let before = stats_of(&r.vertices, &r.polygons);
+            // The raster mesh itself has open edges at 0.3; merging must
+            // neither add nor hide any.
+            assert_eq!(before.watertight, angle != 0.3);
+            let open_before = open_edges(&r.polygons);
+            let m = r.merge_planes(1e-5).unwrap();
+            let after = stats_of(&r.vertices, &r.polygons);
+            let ctx = format!("angle {angle}, res {res}: {m:?}");
+            assert_eq!(after.triangles, m.triangles_after, "{ctx}");
+            assert_eq!(after.degenerate_triangles, 0, "{ctx}");
+            assert_eq!(after.watertight, before.watertight, "{ctx}");
+            assert_eq!(open_edges(&r.polygons), open_before, "{ctx}");
+            assert!((after.volume - before.volume).abs() < 1e-3, "{ctx}");
+            assert!(m.triangles_after * 2 < m.triangles_before, "{ctx}");
+            if angle == 0.0 {
+                // 54 vertices are real corners of three or more planes; on a
+                // surface of genus 1 they need 2 * 54 triangles.
+                assert_eq!(m.triangles_after, 108, "{ctx}");
+            }
+        }
+    }
+}
+
+#[test]
+fn merging_planes_stays_watertight_with_coarse_tolerance() {
+    let threaded = xyzcadrs::examples::threaded_rod();
+    for tol in [1e-4, 1e-3, 1e-2, 1e-1] {
+        for f in [&sphere as &(dyn xyzcadrs::Field + Sync), &threaded] {
+            let mut r = render(f, 0.4, -1000.0, 1000.0, 0).unwrap();
+            let before = stats_of(&r.vertices, &r.polygons);
+            r.merge_planes(tol).unwrap();
+            let after = stats_of(&r.vertices, &r.polygons);
+            assert!(after.watertight, "tol {tol}");
+            assert!(
+                (after.volume - before.volume).abs() / before.volume < tol.max(1e-3),
+                "tol {tol}: {} -> {}",
+                before.volume,
+                after.volume
+            );
+        }
+    }
+}
+
+#[test]
+fn merging_planes_keeps_material_groups_closed() {
+    let f = xyzcadrs::examples::split_box();
+    let mut r = render(&f, 0.4, -1000.0, 1000.0, 0).unwrap();
+    r.merge_planes(1e-5).unwrap();
+    assert_eq!(r.groups.len(), 2);
+    for (m, polys) in &r.groups {
+        let s = stats_of(&r.vertices, polys);
+        assert!(s.watertight, "material {m}");
+        assert_eq!(s.triangles, 44, "material {m}"); // bevelled box
+    }
+    let used: std::collections::BTreeSet<u32> = r.polygons.iter().flatten().copied().collect();
+    assert_eq!(used.len(), r.vertices.len());
+}

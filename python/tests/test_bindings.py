@@ -206,3 +206,22 @@ def test_empty_field_raises(tmp_path):
 
     with pytest.raises(ValueError, match="no solid found"):
         xyzcadrs.render_and_save(flat, str(tmp_path / "e.stl"), 1.0, eval_limit=1000)
+
+
+def test_merge_tol_reduces_flat_faces(tmp_path):
+    def box(p):
+        x, y, z, _ = p
+        return abs(x) < 5 and abs(y) < 3 and abs(z) < 2
+
+    raw, merged = tmp_path / "raw.stl", tmp_path / "merged.stl"
+    a = xyzcadrs.render_and_save(box, str(raw), 0.5)
+    b = xyzcadrs.render_and_save(box, str(merged), 0.5, merge_tol=1e-5)
+    assert b["triangles_written"] == 44 < a["triangles_written"]
+    sa, sb = xyzcadrs.validate(str(raw)), xyzcadrs.validate(str(merged))
+    assert sb["watertight"]
+    assert sb["volume"] == pytest.approx(sa["volume"], rel=1e-5)
+    mesh = xyzcadrs.render(box, 0.5, merge_tol=1e-5)
+    assert len(mesh["polygons"]) == 44
+    assert len(mesh["vertices"]) == 24
+    with pytest.raises(ValueError):
+        xyzcadrs.render(box, 0.5, merge_tol=-1.0)

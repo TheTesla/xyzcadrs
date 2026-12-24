@@ -5,7 +5,7 @@ use std::time::Instant;
 use clap::{Parser, Subcommand};
 use xyzcadrs::export::write_obj;
 use xyzcadrs::mesh::render;
-use xyzcadrs::render::report;
+use xyzcadrs::render::{check_merge_tol, merge_message, report};
 use xyzcadrs::validate::{read_stl, stats};
 
 #[derive(Parser)]
@@ -35,6 +35,17 @@ enum Command {
         /// Output file: `*.stl` (binary STL) or `*.obj` (colored OBJ + MTL).
         #[arg(short, long, default_value = "output.stl")]
         out: String,
+        /// Merge coplanar polygons into few large triangles before export,
+        /// optionally with a tolerance in mm (`--merge-planes=TOL`).
+        #[arg(
+            short,
+            long,
+            value_name = "TOL",
+            num_args = 0..=1,
+            require_equals = true,
+            default_missing_value = "0.00001"
+        )]
+        merge_planes: Option<f64>,
     },
     /// Validate an STL file: watertightness, volume, bounding box.
     Validate {
@@ -56,7 +67,16 @@ fn main() {
                 println!("  {name:>14}  res {res:<5} {desc}");
             }
         }
-        Command::Render { example, res, out } => {
+        Command::Render {
+            example,
+            res,
+            out,
+            merge_planes,
+        } => {
+            if let Err(e) = check_merge_tol(merge_planes) {
+                eprintln!("{e}");
+                std::process::exit(2);
+            }
             let Some((desc, field, default_res)) = xyzcadrs::examples::lookup(&example) else {
                 eprintln!("unknown example '{example}' (see `xyzcadrs list`)");
                 std::process::exit(2);
@@ -65,7 +85,20 @@ fn main() {
             println!("rendering {example}: {desc}, res {res} mm");
             let t0 = Instant::now();
             match render(&field, res, -1000.0, 1000.0, 50_000_000) {
-                Ok(mesh) => {
+                Ok(mut mesh) => {
+                    if let Some(tol) = merge_planes {
+                        match mesh.merge_planes(tol) {
+                            Ok(s) => println!(
+                                "[{:9.4}] {}",
+                                t0.elapsed().as_secs_f64(),
+                                merge_message(&s)
+                            ),
+                            Err(e) => {
+                                eprintln!("merging planes failed: {e}");
+                                std::process::exit(1);
+                            }
+                        }
+                    }
                     let result = if out.to_ascii_lowercase().ends_with(".obj") {
                         let base = out.trim_end_matches(".obj").trim_end_matches(".OBJ");
                         write_obj(base, &mesh.vertices, &mesh.groups).map(|n| (out.clone(), n))

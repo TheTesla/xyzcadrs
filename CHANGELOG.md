@@ -4,6 +4,18 @@ All notable changes to this project are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and the versioning aims at [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- **Merging of coplanar polygons before export** (opt-in): flat faces are
+  reduced to the few triangles their outline needs, without T-junctions, so
+  watertight meshes stay watertight (hex nut at 0.2 mm: 57448 -> 2796
+  triangles). Rust: `MeshResult::merge_planes(tol)`,
+  `render_and_save_with(..., Some(tol))`; CLI: `render --merge-planes[=TOL]`;
+  Python: `merge_tol=` for `render`, `render_and_save` and the compatibility
+  `renderAndSave`. Not exposed in the C, C++, Go and Cython bindings yet.
+
 ## [0.4.0] - 2026-11-06
 
 ### Added

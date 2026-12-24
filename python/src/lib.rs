@@ -25,6 +25,7 @@ use pyo3::types::{PyDict, PyList};
 
 use xyzcadrs::field::Field;
 use xyzcadrs::mesh::{render_with_log_offset, MeshResult};
+use xyzcadrs::render::{check_merge_tol, merge_message};
 use xyzcadrs::validate::{read_stl, stats};
 
 type RawFieldFn = extern "C" fn(f64, f64, f64) -> u8;
@@ -144,6 +145,28 @@ fn summary_to_dict(py: Python, mesh: &MeshResult, triangles: usize) -> PyResult<
     Ok(dict.into())
 }
 
+/// Render and, with `merge_tol` set, merge coplanar polygons.
+fn render_merged(
+    f: &(dyn Field + Sync),
+    res: f64,
+    min_val: f64,
+    max_val: f64,
+    eval_limit: usize,
+    log_offset: f64,
+    merge_tol: Option<f64>,
+) -> PyResult<MeshResult> {
+    let value_err = |e: xyzcadrs::Error| PyValueError::new_err(e.to_string());
+    let t0 = Instant::now();
+    check_merge_tol(merge_tol).map_err(value_err)?;
+    let mut mesh = render_with_log_offset(f, res, min_val, max_val, eval_limit, log_offset)
+        .map_err(value_err)?;
+    if let Some(tol) = merge_tol {
+        let stats = mesh.merge_planes(tol).map_err(value_err)?;
+        log(t0, log_offset, &merge_message(&stats));
+    }
+    Ok(mesh)
+}
+
 /// Render a material field and write the mesh to `filename`.
 ///
 /// `field` is either a numba `njit` dispatcher (wrapped automatically to a
@@ -152,9 +175,10 @@ fn summary_to_dict(py: Python, mesh: &MeshResult, triangles: usize) -> PyResult<
 /// function, or any Python callable receiving a single 4-tuple argument
 /// `(x, y, z, params)` with empty params — the original xyzcad calling
 /// convention. The export format follows the extension (`.stl` / `.obj`).
-/// Returns the render summary as a dict.
+/// `merge_tol` (mm) merges coplanar polygons before the export. Returns the
+/// render summary as a dict.
 #[pyfunction]
-#[pyo3(signature = (field, filename, res, *, min_val = -1000.0, max_val = 1000.0, eval_limit = 0, log_offset = 0.0))]
+#[pyo3(signature = (field, filename, res, *, min_val = -1000.0, max_val = 1000.0, eval_limit = 0, log_offset = 0.0, merge_tol = None))]
 fn render_and_save(
     py: Python,
     field: PyObject,
@@ -164,12 +188,12 @@ fn render_and_save(
     max_val: f64,
     eval_limit: usize,
     log_offset: f64,
+    merge_tol: Option<f64>,
 ) -> PyResult<PyObject> {
     let t0 = Instant::now();
     let filename = filename.to_string();
     let (mesh, written) = with_field(py, field, move |f| {
-        let mesh = render_with_log_offset(f, res, min_val, max_val, eval_limit, log_offset)
-            .map_err(|e| PyValueError::new_err(e.to_string()))?;
+        let mesh = render_merged(f, res, min_val, max_val, eval_limit, log_offset, merge_tol)?;
         let lower = filename.to_ascii_lowercase();
         let written = if lower.ends_with(".obj") {
             let base = &filename[..filename.len() - 4];
@@ -200,7 +224,7 @@ fn render_and_save(
 /// `vertices`, `groups` (one dict per material with `material` and
 /// `polygons`), `polygons` and `summary`.
 #[pyfunction]
-#[pyo3(signature = (field, res, *, min_val = -1000.0, max_val = 1000.0, eval_limit = 0, log_offset = 0.0))]
+#[pyo3(signature = (field, res, *, min_val = -1000.0, max_val = 1000.0, eval_limit = 0, log_offset = 0.0, merge_tol = None))]
 fn render(
     py: Python,
     field: PyObject,
@@ -209,10 +233,10 @@ fn render(
     max_val: f64,
     eval_limit: usize,
     log_offset: f64,
+    merge_tol: Option<f64>,
 ) -> PyResult<PyObject> {
     let mesh = with_field(py, field, move |f| {
-        render_with_log_offset(f, res, min_val, max_val, eval_limit, log_offset)
-            .map_err(|e| PyValueError::new_err(e.to_string()))
+        render_merged(f, res, min_val, max_val, eval_limit, log_offset, merge_tol)
     })?;
     mesh_to_dict(py, &mesh)
 }

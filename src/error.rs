@@ -26,6 +26,10 @@ pub enum Error {
     #[error("resolution must be positive, got {0}")]
     InvalidResolution(f64),
 
+    /// The tolerance for merging planes is not a positive finite number.
+    #[error("merge tolerance must be positive and finite, got {0}")]
+    InvalidTolerance(f64),
+
     /// Wrapped I/O error while writing an output file.
     #[error("I/O error: {0}")]
     Io(#[from] io::Error),
