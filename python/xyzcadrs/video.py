@@ -142,6 +142,11 @@ def _adapt(field, params):
     return field
 
 
+def _adapt_parts(field, params):
+    parts = field if isinstance(field, (list, tuple)) else [field]
+    return [_adapt(part, tuple(params)) for part in parts]
+
+
 def _scene(camera, lights, t):
     cam = camera(t)
     lamps = default_lights(cam) if lights is None else lights(t)
@@ -198,6 +203,10 @@ def render_video(
     :func:`default_lights`). ``t`` is in seconds, or the frame number (as a
     float) with ``time_unit="frames"``.
 
+    ``field`` may be a list of fields, one per separate part of the scene.
+    Every part is one connected surface; parts may move independently, touch
+    or overlap.
+
     The extension of ``filename`` selects the format: ``.mp4``, ``.mov``,
     ``.mkv``, ``.webm`` and ``.gif`` need the program ffmpeg (``ffmpeg=`` sets
     its path); a pattern like ``frame_%04d.png`` writes single images without
@@ -229,9 +238,11 @@ def render_video(
     times = [i / per_unit for i in range(frames)]
     options = _options(res, fps, size, samples, background, colors, crease_angle,
                        min_val, max_val, eval_limit, parallel, ffmpeg)
+    parts = _adapt_parts(field, params)
+    options["parts"] = len(parts)
     scenes = [_scene(camera, lights, t) for t in times]
     done, empty = _native.render_video(
-        _adapt(field, tuple(params)),
+        parts,
         filename,
         times,
         [cam for cam, _ in scenes],
@@ -265,4 +276,6 @@ def render_frame(
                        min_val, max_val, eval_limit)
     t = float(t)
     cam, lamps = _scene(camera, lights, t)
-    _native.render_frame(_adapt(field, tuple(params)), filename, t, cam, lamps, options)
+    parts = _adapt_parts(field, params)
+    options["parts"] = len(parts)
+    _native.render_frame(parts, filename, t, cam, lamps, options)

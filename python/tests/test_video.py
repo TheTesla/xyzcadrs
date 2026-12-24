@@ -111,6 +111,24 @@ def test_invalid_arguments(tmp_path):
         render_frame(ball, tmp_path / "x.png", 2.0, lambda t: Camera((0, 0, 0)))
 
 
+def test_list_of_parts(tmp_path):
+    from numba import njit
+
+    def left(p, t):
+        return p[0] ** 2 + (p[1] + 15) ** 2 + p[2] ** 2 < 25
+
+    def right(p, t):
+        return p[0] ** 2 + (p[1] - 15) ** 2 + p[2] ** 2 < 25
+
+    scenes = {"a": left, "b": [left], "c": [left, right], "d": (right, njit(left))}
+    for name, field in scenes.items():
+        render_frame(field, tmp_path / f"{name}.png", 2.0, camera, **SMALL)
+    a, b, c, d = images(tmp_path)
+    assert a == b != c == d
+    with pytest.raises(ValueError, match="at least 1 part"):
+        render_frame([], tmp_path / "x.png", 2.0, camera, **SMALL)
+
+
 def test_exported_names():
     for name in xyzcadrs.__all__:
         assert hasattr(xyzcadrs, name)

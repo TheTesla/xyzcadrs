@@ -11,7 +11,8 @@ and the versioning aims at [Semantic Versioning](https://semver.org/).
 - **Video rendering**: fields with the time as additional parameter are
   rendered straight to `.mp4`, `.mov`, `.mkv`, `.webm`, `.gif` (via ffmpeg) or
   a PNG sequence, without STL/OBJ files. Camera and light sources are
-  functions of time too; frames are computed in parallel. Rust:
+  functions of time too; frames are computed in parallel. A scene may consist
+  of several separately moving parts. Rust:
   `render_video`, `render_frame`, modules `video` and `raster`; CLI:
   `xyzcadrs video`; Python: `render_video`, `render_frame`, `Camera`, `Light`.
   Not exposed in the C, C++, Go and Cython bindings yet. New dependency:
