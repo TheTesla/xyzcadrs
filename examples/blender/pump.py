@@ -371,9 +371,15 @@ def make_boat():
     floor = np.where((d < -1.75) & (np.abs(co[:, 2] + 1) < 0.4))[0]
     boat_obj.vertex_groups.new(name="floor").add(floor.tolist(), 1, "REPLACE")
 
+    # Where the tubes rest on the sand amidships. Without a hold the cloth
+    # solver lets the light skin creep over the ground.
+    rest = np.where((co[:, 2] < -1.88) & (np.abs(co[:, 0]) < 2))[0]
+    boat_obj.vertex_groups.new(name="rest").add(rest.tolist(), 1, "REPLACE")
+
     m = boat_obj.modifiers.new("Cloth", "CLOTH")
     s = m.settings
-    s.quality, s.mass, s.air_damping = 8, 0.01, 1.0
+    s.quality, s.mass, s.air_damping = 16, 0.05, 1.0
+    s.vertex_group_mass = "rest"
     s.tension_stiffness = s.compression_stiffness = 40
     s.shear_stiffness, s.bending_stiffness = 20, 0.2
     s.tension_damping = s.compression_damping = s.shear_damping = 20
@@ -523,6 +529,12 @@ def make_person():
             ik = arm.pose.bones[f"{part}.{s}"].constraints.new("IK")
             ik.target, ik.chain_count = aim, chain
             aims[part, s] = aim
+            if part == "shin":
+                # Without it the solver may bend the knee backwards.
+                knee = link(bpy.data.objects.new(f"knee.{s}", None))
+                knee.empty_display_size = 0.05
+                knee.location = to_world((9, 1.3 if s == "L" else -1.3, 4.5))
+                ik.pole_target, ik.pole_angle = knee, math.radians(90)
             end = {"lower": "hand", "shin": "foot"}[part]
             rot = arm.pose.bones[f"{end}.{s}"].constraints.new("COPY_ROTATION")
             rot.target = aim
@@ -545,12 +557,13 @@ def animate(arm, aims, handle):
         h = LOW + (TOP - LOW) * up
         key(handle, f, location=PUMP + Vector((0, 0, h * DM)))
         down = 1 - up
-        # Knees and back share the way down.
+        # Knees and back share the way down. The hips go back as far as the
+        # shoulders come forward, or the person seems to collapse.
         hips = arm.pose.bones[HIPS]
-        shift = Vector((-0.35 - 0.75 * down, 0, -0.12 - 1.05 * down)) * DM * (1 - 0.85 * done)
+        shift = Vector((-0.25 - 1.55 * down, 0, -0.07 - 1.25 * down)) * DM * (1 - 0.85 * done)
         rest = arm.data.bones[HIPS].matrix_local.to_3x3()
         key(hips, f, location=rest.inverted() @ shift)
-        lean = (0.20 + 0.72 * down) * (1 - done)
+        lean = (0.14 + 0.92 * down) * (1 - done)
         for name, part in ((HIPS, 0.40), (SPINE, 0.32), (CHEST, 0.28), (HEAD, -0.62)):
             turn = [lean * part, 0, 0]
             if name == HEAD:
