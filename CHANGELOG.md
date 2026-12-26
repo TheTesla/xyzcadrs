@@ -19,6 +19,10 @@ and the versioning aims at [Semantic Versioning](https://semver.org/).
   `xyzcadrs video`; Python: `render_video`, `render_frame`, `Camera`, `Light`.
   Not exposed in the C, C++, Go and Cython bindings yet. New dependency:
   `png`.
+- **Blender examples** (`examples/blender`): `pump.py` inflates a boat with a
+  hand pump (cloth simulation with the amount of air tied to the strokes),
+  `gospel.py` is a film with jointed figures. Parts are meshed once and moved
+  by Blender; bone weights come from the implicit primitives.
 - **Merging of coplanar polygons before export** (opt-in): flat faces are
   reduced to the few triangles their outline needs, without T-junctions, so
   watertight meshes stay watertight (hex nut at 0.2 mm: 57448 -> 2796

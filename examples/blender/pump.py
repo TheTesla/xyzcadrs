@@ -28,8 +28,9 @@ import numpy as np
 from mathutils import Matrix, Vector
 from numba import njit
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../python"))
-from xyzcadrs.blender import render_to_blender  # noqa: E402
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from figures import (distances, egg, limb, link, points, render_to_blender,  # noqa: E402
+                     segment, union)
 
 FPS = 24
 PRE = 90            # the boat goes limp before the film starts
@@ -100,43 +101,8 @@ def boat(p):
 
 
 @njit(cache=True)
-def segment(px, py, pz, a, b, ra, rb):
-    ux, uy, uz = b[0] - a[0], b[1] - a[1], b[2] - a[2]
-    qx, qy, qz = px - a[0], py - a[1], pz - a[2]
-    u = (qx * ux + qy * uy + qz * uz) / max(ux * ux + uy * uy + uz * uz, 1e-9)
-    u = min(max(u, 0.0), 1.0)
-    return math.sqrt((qx - u * ux) ** 2 + (qy - u * uy) ** 2 + (qz - u * uz) ** 2) - (
-        ra + (rb - ra) * u)
-
-
-@njit(cache=True)
-def shape(row, x, y, z):
-    """Distance to one primitive: kind, a, b, radii, material, bone, blend."""
-    if row[0] == 0:
-        return segment(x, y, z, row[1:4], row[4:7], row[7], row[8])
-    dx, dy, dz = (x - row[1]) / row[4], (y - row[2]) / row[5], (z - row[3]) / row[6]
-    return (math.sqrt(dx * dx + dy * dy + dz * dz) - 1) * min(row[4], row[5], row[6])
-
-
-@njit(cache=True)
-def union(x, y, z, rows):
-    """Smooth union of primitives."""
-    d = 1e9
-    for i in range(rows.shape[0]):
-        e = shape(rows[i], x, y, z)
-        k = rows[i, 11]
-        h = max(k - abs(d - e), 0.0) / k
-        d = min(d, e) - h * h * k / 4
-    return 1 if d < 0 else 0
-
-
-@njit(cache=True)
-def distances(rows, pts):
-    out = np.empty((len(pts), len(rows)))
-    for i in range(len(pts)):
-        for j in range(len(rows)):
-            out[i, j] = shape(rows[j], pts[i, 0], pts[i, 1], pts[i, 2])
-    return out
+def solid(x, y, z, rows):
+    return 1 if union(x, y, z, rows) < 0 else 0
 
 
 def with_rows(function, rows):
@@ -145,14 +111,6 @@ def with_rows(function, rows):
     def field(p):
         return function(p[0], p[1], p[2], rows)
     return field
-
-
-def limb(a, b, ra, rb, mat, bone=0, k=0.12):
-    return [0, *a, *b, ra, rb, mat, bone, k]
-
-
-def egg(c, r, mat, bone=0, k=0.12):
-    return [1, *c, *r, 0, 0, mat, bone, k]
 
 
 @njit(cache=True)
@@ -366,15 +324,9 @@ def mesh(field, res, name, *, box=40.0, place=Matrix(), smooth=True):
     return obj
 
 
-def points(obj):
-    co = np.empty(len(obj.data.vertices) * 3)
-    obj.data.vertices.foreach_get("co", co)
-    return co.reshape(-1, 3)
-
-
 def painted(rows, res, name, rough=0.6, box=20.0):
     """Mesh primitives and give each face the material of the nearest one."""
-    obj = mesh(with_rows(union, rows), res, name, box=box)
+    obj = mesh(with_rows(solid, rows), res, name, box=box)
     n = len(obj.data.polygons)
     mid = np.empty(n * 3)
     obj.data.polygons.foreach_get("center", mid)
@@ -384,11 +336,6 @@ def painted(rows, res, name, rough=0.6, box=20.0):
         obj.data.materials.append(material(f"{name}_{int(m)}", PAINT[int(m)], rough))
     slots = np.array([used.index(m) for m in rows[:, 9]], dtype=np.int32)
     obj.data.polygons.foreach_set("material_index", slots[near])
-    return obj
-
-
-def link(obj):
-    bpy.context.scene.collection.objects.link(obj)
     return obj
 
 
@@ -646,7 +593,7 @@ def make_hose(nozzle):
     curve.dimensions, curve.bevel_depth, curve.resolution_u = "3D", 0.016, 24
     sp = curve.splines.new("BEZIER")
     sp.bezier_points.add(2)
-    hose = link(bpy.data.objects.new("Hose", curve))
+    link(bpy.data.objects.new("Hose", curve))
     curve.materials.append(material("Hose", (0.05, 0.05, 0.06), 0.45))
     out = PUMP + Matrix.Rotation(FACING, 3, "Z") @ Vector((0.10, 0, 0.075))
     ahead = Matrix.Rotation(FACING, 3, "Z") @ Vector((1, 0, 0))
