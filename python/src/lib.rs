@@ -21,14 +21,16 @@ use std::time::Instant;
 
 use pyo3::exceptions::{PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
-use pyo3::types::{PyDict, PyList};
+use pyo3::types::{PyBytes, PyDict, PyList};
+use rayon::prelude::*;
 
+use xyzcadrs::export::polygons_to_triangles;
 use xyzcadrs::field::Field;
 use xyzcadrs::mesh::{render_with_log_offset, MeshResult};
 use xyzcadrs::raster::{LightKind, Style};
 use xyzcadrs::render::{check_merge_tol, merge_message};
 use xyzcadrs::validate::{read_stl, stats};
-use xyzcadrs::video::{render_video_with, Frame, Inside, TimeField, VideoOptions};
+use xyzcadrs::video::{mesh_part, render_video_with, Frame, Inside, TimeField, VideoOptions};
 use xyzcadrs::{render_frame as draw_frame, Camera, Light};
 
 type RawFieldFn = extern "C" fn(f64, f64, f64) -> u8;
@@ -346,6 +348,21 @@ fn with_time_field<T: Send>(
     times: &[f64],
     body: impl FnOnce(&dyn TimeField, &AtomicBool) -> xyzcadrs::Result<T> + Send,
 ) -> PyResult<T> {
+    with_moving_parts(py, fields, |f, failed| {
+        let call = |p: [f64; 3], frame: Frame| f(p, frame.part, times[frame.index]);
+        body(&call, failed)
+    })
+}
+
+/// Field of several parts: point, number of the part, time.
+type MovingParts<'a> = &'a (dyn Fn([f64; 3], usize, f64) -> u8 + Sync);
+
+/// Like [`with_time_field`], for any time.
+fn with_moving_parts<T: Send>(
+    py: Python,
+    fields: Vec<PyObject>,
+    body: impl FnOnce(MovingParts, &AtomicBool) -> xyzcadrs::Result<T> + Send,
+) -> PyResult<T> {
     enum Part {
         Native(RawTimeFieldFn),
         Python(PyObject),
@@ -366,9 +383,8 @@ fn with_time_field<T: Send>(
     }
     let failed = AtomicBool::new(false);
     let error: Mutex<Option<PyErr>> = Mutex::new(None);
-    let call = |p: [f64; 3], frame: Frame| -> u8 {
-        let t = times[frame.index];
-        let callable = match &parts[frame.part] {
+    let call = |p: [f64; 3], part: usize, t: f64| -> u8 {
+        let callable = match &parts[part] {
             Part::Native(f) => return f(p[0], p[1], p[2], t),
             Part::Python(callable) => callable,
         };
@@ -477,6 +493,83 @@ fn render_frame(
     })
 }
 
+fn floats(points: &[[f64; 3]]) -> Vec<u8> {
+    let all = points.iter().flatten();
+    all.flat_map(|&c| (c as f32).to_ne_bytes()).collect()
+}
+
+/// Mesh `field(p, t)` at all `times`, in parallel. Returns per time `None`
+/// (no material) or `(vertices, triangles, materials)` as raw buffers of
+/// float32 x 3, uint32 x 3 and uint8.
+#[pyfunction]
+#[pyo3(signature = (field, res, times, *, min_val = -1000.0, max_val = 1000.0, eval_limit = 1_000_000_000, inside = None))]
+#[allow(clippy::too_many_arguments)]
+fn mesh_frames(
+    py: Python,
+    field: PyObject,
+    res: f64,
+    times: Vec<f64>,
+    min_val: f64,
+    max_val: f64,
+    eval_limit: usize,
+    inside: Option<Vec<[f64; 3]>>,
+) -> PyResult<Vec<Option<(PyObject, PyObject, PyObject)>>> {
+    if inside.as_ref().is_some_and(|p| p.len() != times.len()) {
+        return Err(PyValueError::new_err("one inside point per time expected"));
+    }
+    let options = VideoOptions {
+        res,
+        min_val,
+        max_val,
+        eval_limit,
+        inside: inside.map(|points| Inside::new(move |f| points[f.index])),
+        ..VideoOptions::default()
+    };
+    let meshes = with_time_field(py, vec![field], &times, |f, _| {
+        (0..times.len())
+            .into_par_iter()
+            .map(|i| {
+                let Some(mesh) = mesh_part(f, options.frame(i), 0, &options)? else {
+                    return Ok(None);
+                };
+                let (mut corners, mut materials) = (Vec::new(), Vec::new());
+                for (material, polygons) in &mesh.groups {
+                    let triangles = polygons_to_triangles(polygons);
+                    materials.resize(materials.len() + triangles.len(), *material);
+                    corners.extend(triangles.iter().flatten().flat_map(|c| c.to_ne_bytes()));
+                }
+                Ok(Some((floats(&mesh.vertices), corners, materials)))
+            })
+            .collect::<xyzcadrs::Result<Vec<_>>>()
+    })?;
+    let bytes = |b: Vec<u8>| PyBytes::new_bound(py, &b).into();
+    let pack = |(v, t, m)| (bytes(v), bytes(t), bytes(m));
+    Ok(meshes.into_iter().map(|mesh| mesh.map(pack)).collect())
+}
+
+/// Let a mesh follow the surface of `field(p, t)`; see `xyzcadrs::track`.
+/// Returns one raw buffer of float32 x 3 per time.
+#[pyfunction]
+fn track(
+    py: Python,
+    field: PyObject,
+    vertices: Vec<[f64; 3]>,
+    triangles: Vec<[u32; 3]>,
+    times: Vec<f64>,
+) -> PyResult<Vec<PyObject>> {
+    let frames = with_moving_parts(py, vec![field], |f, failed| {
+        let mut frames = Vec::with_capacity(times.len());
+        let moving = |p: [f64; 3], t: f64| f(p, 0, t);
+        xyzcadrs::track::track(&moving, &vertices, &triangles, &times, &mut |_, points| {
+            frames.push(floats(points));
+            !failed.load(Ordering::Relaxed)
+        })?;
+        Ok(frames)
+    })?;
+    let bytes = |b: Vec<u8>| PyBytes::new_bound(py, &b).into();
+    Ok(frames.into_iter().map(bytes).collect())
+}
+
 /// Validate an STL file. Returns a dict with `triangles`, `vertices`,
 /// `degenerate_triangles`, `watertight`, `volume`, `bbox_min`, `bbox_max`.
 #[pyfunction]
@@ -538,6 +631,8 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(render, m)?)?;
     m.add_function(wrap_pyfunction!(render_video, m)?)?;
     m.add_function(wrap_pyfunction!(render_frame, m)?)?;
+    m.add_function(wrap_pyfunction!(mesh_frames, m)?)?;
+    m.add_function(wrap_pyfunction!(track, m)?)?;
     m.add_function(wrap_pyfunction!(validate, m)?)?;
     m.add_function(wrap_pyfunction!(write_stl, m)?)?;
     m.add_function(wrap_pyfunction!(write_obj, m)?)?;

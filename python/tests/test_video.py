@@ -3,6 +3,7 @@
 import shutil
 import subprocess
 
+import numpy as np
 import pytest
 
 import xyzcadrs
@@ -173,3 +174,33 @@ def test_sky_gloss_and_occlusion(tmp_path):
 def test_exported_names():
     for name in xyzcadrs.__all__:
         assert hasattr(xyzcadrs, name)
+
+
+def test_mesh_frames_and_track():
+    from numba import njit
+    from xyzcadrs import _native
+    from xyzcadrs.video import _adapt
+
+    @njit
+    def ball(p, t):
+        x, y, z = p[0] - 20 * t, p[1], p[2]
+        return 3 if t < 2 and x * x + y * y + z * z < 25 else 0
+
+    field = _adapt(ball, ())
+    first, none = _native.mesh_frames(field, 0.8, [0.0, 2.0], min_val=-60.0, max_val=60.0)
+    assert none is None
+    points = np.frombuffer(first[0], np.float32).reshape(-1, 3)
+    triangles = np.frombuffer(first[1], np.uint32).reshape(-1, 3)
+    assert set(first[2]) == {3} and len(first[2]) == len(triangles)
+    assert triangles.max() == len(points) - 1
+    frames = _native.track(field, points.astype(float).tolist(), triangles.tolist(), [0.0, 1.0])
+    end = np.frombuffer(frames[1], np.float32).reshape(-1, 3)
+    # Every point moved along with the ball instead of around it.
+    assert np.abs(end - points - (20, 0, 0)).max() < 1.0
+    with pytest.raises(ValueError, match="lost"):
+        _native.track(field, points.astype(float).tolist(), triangles.tolist(), [0.0, 2.0])
+
+    def broken(p, t):
+        raise KeyError("mine")
+    with pytest.raises(KeyError):
+        _native.mesh_frames(broken, 0.8, [0.0])

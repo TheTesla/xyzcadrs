@@ -19,6 +19,15 @@ and the versioning aims at [Semantic Versioning](https://semver.org/).
   `xyzcadrs video`; Python: `render_video`, `render_frame`, `Camera`, `Light`.
   Not exposed in the C, C++, Go and Cython bindings yet. New dependency:
   `png`.
+- **Moving fields and inflation in one Blender scene** (`xyzcadrs.physics`):
+  `animate(field, res)` shows a field `f(p, t)` in Blender, either meshed anew
+  in every frame (any topology) or, with `topology="fixed"`, as one mesh that
+  follows the surface and therefore collides with cloth. `inflate(obj,
+  air=...)` turns a closed mesh into a chamber whose amount of air is a
+  function of the same time. `watch=` hands values of the simulation back to a
+  field; `bake()` stores a live object as Alembic file, so that the scene works
+  without the script. Example: `examples/blender/hybrid.py`. Rust: module
+  `track`, `video::mesh_part` is public now.
 - **Blender examples** (`examples/blender`): `pump.py` inflates a boat with a
   hand pump (cloth simulation with the amount of air tied to the strokes),
   `gospel.py` is a film with jointed figures. Parts are meshed once and moved

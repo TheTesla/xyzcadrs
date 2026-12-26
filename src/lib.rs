@@ -31,6 +31,7 @@
 //! * [`render`] — `render_and_save`, the `renderAndSave` counterpart
 //! * [`raster`] — camera, light sources and the software rasterizer
 //! * [`video`] — time-dependent fields rendered to video, no mesh files
+//! * [`track`] — follow a moving surface with constant topology
 //! * [`examples`] — built-in demo fields
 
 pub mod error;
@@ -45,6 +46,7 @@ pub mod raster;
 pub mod render;
 pub mod seed;
 pub mod tlt;
+pub mod track;
 pub mod validate;
 pub mod video;
 

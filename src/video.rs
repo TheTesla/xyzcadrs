@@ -206,8 +206,8 @@ pub fn render_frame(
     draw(field, camera, lights, frame, options, &still).map(|(img, _)| img)
 }
 
-/// Mesh one part; `None` if it is not in the scene.
-fn mesh_part(
+/// Mesh one part of a frame; `None` if it is not in the scene.
+pub fn mesh_part(
     field: &dyn TimeField,
     frame: Frame,
     part: usize,

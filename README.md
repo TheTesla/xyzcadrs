@@ -232,6 +232,41 @@ $ xyzcadrs video ripple-torus --size 640x480 -o torus.gif
 `render_frame` renders a single image, which is handy to check camera and
 lights first.
 
+### Moving fields and inflated cloth in Blender
+
+`xyzcadrs.physics` puts time-dependent fields and Blender's cloth simulation
+into one scene. All of them share the time `t` in seconds:
+
+```python
+import xyzcadrs.physics as xph
+
+# Meshed anew in every frame: the topology may change.
+xph.animate(pump, 0.2, name="Pump")
+
+# One mesh that follows the surface, so it can push the cloth.
+xph.animate(jumper, 0.2, name="Jumper", topology="fixed", collide=True)
+
+# Chamber from any closed mesh; the amount of air is a function of t too.
+xph.inflate(mattress, air=lambda t: min(0.2 + 0.1 * t, 1.1))
+xph.simulate()
+
+# A field that reads the simulation: p[3] is the position of vertex 17.
+hose = xph.animate(hose_field, 0.2, name="Hose",
+                   watch=lambda: xph.position(mattress, 17))
+
+xph.bake(hose, "hose.abc")          # makes the .blend independent of Python
+```
+
+| | `topology="free"` | `topology="fixed"` |
+|---|---|---|
+| shape may split, merge, open holes | yes | no (raises an error) |
+| pushes cloth, motion blur | no | yes |
+| computed | when a frame is shown | once, stored as `.pc2` |
+| reads the simulation (`watch`) | yes | no |
+
+Cloth pushes back only on what `watch` tells a field; a moving field does not
+yield by itself. The complete example is `examples/blender/hybrid.py`.
+
 ## Examples
 
 All examples live in `examples/` and render in well under a second

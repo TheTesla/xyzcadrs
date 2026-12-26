@@ -34,6 +34,18 @@ pub enum Error {
     #[error("invalid video setup: {0}")]
     InvalidVideo(String),
 
+    /// A mesh that cannot be used, e.g. for [`crate::track::track`].
+    #[error("invalid mesh: {0}")]
+    InvalidMesh(String),
+
+    /// The mesh could not follow the surface of a time-dependent field.
+    #[error(
+        "the surface was lost at time {0}: it vanished, jumped, split or merged. \
+         A mesh of constant topology cannot follow that; use separate parts or \
+         mesh every frame"
+    )]
+    LostSurface(f64),
+
     /// The external video encoder could not be started or failed.
     #[error("video encoder: {0}")]
     Encoder(String),
