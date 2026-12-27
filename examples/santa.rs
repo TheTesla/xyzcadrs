@@ -201,13 +201,15 @@ impl Pose {
             + 0.30 * during(t, 32.9, 33.5, 36.0, 36.8)
             - 0.25 * during(t, 36.6, 37.0, 38.6, 39.0);
 
+        // Pressed to the head by the coat.
+        let squeeze = 0.35 * during(t, DRESS, DRESS + 0.01, 9.75, 10.05);
         let locks = [
-            sidelock(-1.0, right, idle, nod + 0.5 * turn),
+            sidelock(-1.0, right, idle, nod + 0.5 * turn + squeeze),
             sidelock(
                 1.0,
                 left,
                 idle + swing(16.8) + swing(35.0),
-                nod - 0.5 * turn,
+                nod - 0.5 * turn + squeeze,
             ),
         ];
 
@@ -238,9 +240,11 @@ impl Pose {
             } else if t < MIRROR {
                 let up = 1.0 - ease(t, 10.2, 11.1);
                 let flail = stuck * (12.0 * t + 1.6 * s).sin();
-                let high = [0.2 + 0.25 * flail, s * (1.9 + 0.2 * flail), 15.45];
+                let high = [0.2 + 0.25 * flail, s * (1.85 + 0.2 * flail), 16.0];
                 target = mix(rest, high, up);
                 pole = mix([-0.5, s, -0.4], [-0.2, s, 0.0], up);
+                curl *= 1.0 - 0.8 * up;
+                index = curl;
             } else if t < STREET {
                 target = [1.6, 3.0 * s, 7.2];
                 pole = [-0.2, s, -0.7];
@@ -504,7 +508,7 @@ fn ring(p: V, z: f64, radius: f64, thick: f64) -> f64 {
 /// stuck in it.
 fn coat_shape(p: V, arms: &[Arm; 2], belly: f64, bulge: Option<f64>) -> Blend {
     let mut b = Blend::new();
-    let fat = bulge.map_or(0.0, |z| 0.80 * (-((p[2] - z) / 2.6).powi(4)).exp());
+    let fat = bulge.map_or(0.0, |z| 0.92 * (-((p[2] - z) / 3.1).powi(4)).exp());
     let trunk = limb(p, [0.0, 0.0, 6.4], [0.0, 0.0, 9.3], 2.0, 1.72);
     b.put(trunk - fat, RED, 0.0);
     let round = add([0.55, 0.0, 7.55], [0.5 * belly, 0.0, belly]);
@@ -539,14 +543,23 @@ fn coat_shape(p: V, arms: &[Arm; 2], belly: f64, bulge: Option<f64>) -> Blend {
     }
     b.put(ring(p, 4.15, 2.34, 0.36), FUR, 0.0);
     b.put(ring(p, 10.75, 0.95, 0.42), FUR, 0.0);
+    let wide = if bulge.is_some() { 0.22 } else { 0.0 };
     for a in arms {
-        b.put(limb(p, a.shoulder, a.elbow, 0.98, 0.80), RED, 0.15);
-        b.put(limb(p, a.elbow, a.wrist, 0.80, 0.66), RED, 0.1);
+        b.put(
+            limb(p, a.shoulder, a.elbow, 0.98 + wide, 0.80 + wide),
+            RED,
+            0.15,
+        );
+        b.put(
+            limb(p, a.elbow, a.wrist, 0.80 + wide, 0.66 + wide),
+            RED,
+            0.1,
+        );
         let cuff = mix(a.elbow, a.wrist, 0.93);
         let q = sub(p, cuff);
         let along = dot(q, a.axes[0]);
         let out = len(sub(q, mul(a.axes[0], along)));
-        b.put((out - 0.55).max(0.0).hypot(along) - 0.33, FUR, 0.0);
+        b.put((out - 0.55 - wide).max(0.0).hypot(along) - 0.33, FUR, 0.0);
     }
     b
 }
@@ -1032,10 +1045,16 @@ const FLAKES: usize = 110;
 fn flake(i: usize, s: &Pose) -> V {
     let r = |k: f64| ((i as f64 + 1.0) * k).fract();
     let center = if s.t < MARKET { s.at[1] + 2.0 } else { 1.0 };
+    // Not right in front of the lens.
+    let depth = if (CLOSE..FINALE).contains(&s.t) {
+        14.0
+    } else {
+        24.0
+    };
     let fall = 1.7 + 0.9 * r(0.755);
     let y = 34.0 * r(0.618) + 0.5 * (0.9 * s.t + 9.0 * r(0.327)).sin() - center;
     [
-        -9.0 + 24.0 * r(0.414),
+        -9.0 + depth * r(0.414),
         center - 17.0 + y.rem_euclid(34.0),
         0.3 + (21.0 * r(0.732) - fall * s.t).rem_euclid(21.0),
     ]
