@@ -338,7 +338,7 @@ def ease(u):
 
 REST = dict(at=(0, 0, 0), face=0.0, hip=(0, 0), lean=0.0, turn=0.0, nod=0.0, twist=0.0,
             lh=(0.5, 2.9, 7.8), rh=(0.5, -2.9, 7.8), lf=(-0.1, 0.9, 0.8), rf=(-0.1, -0.9, 0.8),
-            roll=0.0)
+            roll=0.0, toes=0.0)
 KNEEL = dict(hip=(0.2, -3.9), lf=(-3.4, 0.9, 0.7), rf=(-3.4, -0.9, 0.7))
 SIT = dict(hip=(-0.4, -3.5), lf=(3.4, 1.0, 0.8), rf=(3.4, -1.0, 0.8),
            lh=(3.2, 1.4, 6.2), rh=(3.2, -1.4, 6.2))
@@ -424,6 +424,7 @@ class Actor:
                 arm.data.bones[f"foot.{s}"].matrix_local.to_quaternion()
         self.tracks = {k: [(-1.0, -1.0, np.array(v, float))] for k, v in {**REST, **pose}.items()}
         self.phase = np.random.rand() * 6
+        self.floor = None  # height of the ground at (x, y)
 
     def act(self, t, dur=1.0, **changes):
         for k, v in changes.items():
@@ -461,6 +462,8 @@ class Actor:
             t = (f - 1) / fps
             v = {k: self.value(k, t) for k in self.tracks}
             at = v["at"]
+            if self.floor:
+                at = np.array([at[0], at[1], self.floor(at[0], at[1])])
             step = 0.0 if before is None else float(np.linalg.norm(at[:2] - before[:2]))
             before = at
             walked += step
@@ -482,6 +485,12 @@ class Actor:
                 for k, p in ((s + "f", foot), (s + "h", hand)):
                     self.aims[k].location = Vector(p) * DM
                     self.aims[k].keyframe_insert("location", frame=f)
+                # Kneeling, the feet lie stretched out: toes pointing back.
+                foot = self.aims[s + "f"]
+                foot.rotation_quaternion = (
+                    Matrix.Rotation(math.radians(float(v["toes"])), 3, "Y")
+                    @ arm.data.bones[f"foot.{s.upper()}"].matrix_local.to_3x3()).to_quaternion()
+                foot.keyframe_insert("rotation_quaternion", frame=f)
             drop = -0.25 * go * abs(math.sin(swing))
             hips = bones["hips"]
             hips.location = rest @ Vector((v["hip"][0], 0, v["hip"][1] + drop - 0.08)) * DM

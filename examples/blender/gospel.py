@@ -746,7 +746,14 @@ def fuesse(s):
     bench((0, 0.75, 0), 90, 26)
     crew = [s.cast(man(i, at=(-2.0 + 0.8 * k, 0.72, 0), face=-90, **SIT)) for k, i in enumerate((1, 2, 0, 3, 5, 6))]
     peter = crew[2]
-    lord = s.cast(jesus(at=(-0.4, -0.42, 0), face=90, lean=0.7, nod=0.15, **{**KNEEL, "lh": (4.6, 1.2, 2.6), "rh": (4.6, -1.0, 2.6)}))
+    lord = s.cast(jesus(at=(-0.4, -0.42, 0), face=90, lean=0.7, nod=0.15, toes=165.0, **{**KNEEL, "lh": (4.6, 1.2, 2.6), "rh": (4.6, -1.0, 2.6)}))
+    # Seen from behind: the robe sinks onto the calves instead of standing open.
+    for o in lord.parts[:2]:
+        o.data = o.data.copy()
+        for v in o.data.vertices:
+            x, z = v.co.x / F.DM, v.co.z / F.DM
+            if x < -0.45 and z < 5.0:
+                v.co.x = (-0.45 + (x + 0.45) * (1 - 0.75 * F.ease((5.0 - z) / 2.0))) * F.DM
     for t in np.arange(0.4, b, 0.9):
         side = 1 if int(t / 0.9) % 2 else -1
         lord.act(float(t), 0.8, rh=(4.9 + 0.4 * side, -0.8, 2.4), lh=(4.5 - 0.4 * side, 1.1, 2.8))
@@ -776,15 +783,26 @@ def golgatha(s):
     lord = s.cast(Actor(robe=(0.62, 0.55, 0.45), hair="long", beard=0.5, at=(-3.2, 0, hill(-3.2, 0)), face=0, lean=0.55,
                         nod=-0.1, rh=(2.8, -0.9, 13.0), lh=(2.6, 1.2, 12.0)))
     lord.act(0, b + 0.8, at=(-0.2, 0, hill(-0.2, 0)))
-    beam = cross((0, 0, 0), 0, 0.8)
-    beam.parent, beam.parent_type, beam.parent_bone = lord.rig, "BONE", "chest"
-    bone = lord.rig.data.bones["chest"]
-    beam.matrix_parent_inverse = (bone.matrix_local @ Matrix.Translation((0, bone.length, 0))).inverted()
-    # Leaning over the shoulder, the foot trails on the ground.
-    beam.matrix_basis = (Matrix.Translation((-1.55, -0.24, 0.25)) @ Matrix.Rotation(math.radians(40), 4, "Y")
-                         @ Matrix.Scale(0.8, 4))
+    beam = cross((0, 0, 0), 0, 0.8 * 0.8)
+    lord.floor = hill
+
+    def carry(scene):
+        """The post lies on the right shoulder, its foot trails on the ground."""
+        rig = lord.rig.evaluated_get(bpy.context.evaluated_depsgraph_get())
+        on = rig.matrix_world @ rig.pose.bones["upper.R"].head + Vector((0, -0.05, 0.12))
+        far = 1.42
+        x = on.x - 1.0
+        for _ in range(20):
+            x = on.x - math.sqrt(far ** 2 - (on.z - hill(x, on.y) - 0.05) ** 2)
+        foot = Vector((x, on.y, hill(x, on.y) + 0.05))
+        z = (on - foot).normalized()
+        y = Vector((0, 0, 1)).cross(z).cross(z).normalized()
+        turn = Matrix((y.cross(z), y, z)).transposed().to_4x4()
+        beam.matrix_world = Matrix.Translation(foot) @ turn @ Matrix.Scale(0.8 * 0.8, 4)
+    s.on_frame = carry
     guards = s.cast(man(3, at=(-5.0, 0.9, hill(-5, 0.9)), face=0), woman(at=(-6.0, -0.2, hill(-6, -0.2)), face=0, **PRAY))
     for w, x in zip(guards, (-5.0, -6.0)):
+        w.floor = hill
         y = float(w.tracks["at"][0][2][1])
         w.act(0, b + 0.8, at=(x + 3, y, hill(x + 3, y)))
     # The hill, seen from afar.
