@@ -1,4 +1,4 @@
-//! An inflatable boat is pumped up at a lake and then floats on the water.
+//! An inflatable boat is pumped up at a lake, then somebody rows it.
 //! `cargo run --release --example boat [out.mp4] [from] [to]` (seconds)
 //!
 //! The coated fabric does not stretch: a flat hose and a round one have the
@@ -12,7 +12,7 @@ use xyzcadrs::raster::Style;
 use xyzcadrs::video::Inside;
 use xyzcadrs::{render_video, Camera, Frame, Light, VideoOptions};
 
-const LENGTH: f64 = 44.0;
+const LENGTH: f64 = 50.0;
 const FPS: f64 = 24.0;
 /// The boat is on the water from here on.
 const AFLOAT: f64 = 35.0;
@@ -35,6 +35,14 @@ const FOREST: u8 = 15;
 const HILL: u8 = 16;
 const LAMP: u8 = 17;
 const WET: u8 = 18;
+const SKIN: u8 = 19;
+const HAIR: u8 = 20;
+const STRAW: u8 = 21;
+const VEST: u8 = 22;
+const SHIRT: u8 = 23;
+const JEANS: u8 = 24;
+const LIP: u8 = 25;
+const CHEEK: u8 = 26;
 
 fn colors() -> Vec<(u8, V)> {
     vec![
@@ -56,6 +64,14 @@ fn colors() -> Vec<(u8, V)> {
         (HILL, [0.56, 0.67, 0.74]),
         (LAMP, [0.35, 0.95, 0.40]),
         (WET, [0.55, 0.47, 0.35]),
+        (SKIN, [0.93, 0.72, 0.58]),
+        (HAIR, [0.36, 0.20, 0.11]),
+        (STRAW, [0.90, 0.77, 0.49]),
+        (VEST, [0.97, 0.80, 0.10]),
+        (SHIRT, [0.20, 0.45, 0.68]),
+        (JEANS, [0.22, 0.30, 0.46]),
+        (LIP, [0.78, 0.30, 0.30]),
+        (CHEEK, [0.94, 0.58, 0.50]),
     ]
 }
 
@@ -78,6 +94,12 @@ fn gloss() -> Vec<(u8, f64)> {
         (FOREST, 0.0),
         (HILL, 0.0),
         (WET, 0.35),
+        (SKIN, 0.12),
+        (HAIR, 0.15),
+        (STRAW, 0.0),
+        (VEST, 0.25),
+        (SHIRT, 0.0),
+        (JEANS, 0.0),
     ]
 }
 
@@ -131,6 +153,14 @@ struct Pose {
     valve: Section,
     locks: [Section; 2],
     nose: Section,
+    /// Oars: swing (positive = blades towards the bow), blades in the water.
+    sweep: f64,
+    dip: f64,
+    /// Leaning of the rower, waving at the end.
+    lean: f64,
+    wave: f64,
+    /// Places where blades left the water, and how long ago.
+    rings: [V; 8],
 }
 
 impl Pose {
@@ -143,6 +173,16 @@ impl Pose {
         let pumping = during(t, 3.4, 3.7, 32.0, 32.3);
         let afloat = t >= AFLOAT;
         let s = t - AFLOAT;
+        // Rowing: short pull, slower return with the blades in the air.
+        let row = 1.0 - ease(t, ROWED, ROWED + 0.8);
+        let stroke = (s / STROKE + 0.9).rem_euclid(1.0);
+        let swing = if stroke < PULL {
+            (PI * stroke / PULL).cos()
+        } else {
+            -(PI * (stroke - PULL) / (1.0 - PULL)).cos()
+        };
+        let dip = ease(stroke, 0.0, 0.06) * (1.0 - ease(stroke, PULL - 0.05, PULL + 0.03));
+        let way = progress(s);
         let mut pose = Pose {
             t,
             hose: fill(3.6, 21.5),
@@ -152,14 +192,14 @@ impl Pose {
             pumping,
             at: if afloat {
                 [
-                    -6.0 + 0.9 * s,
-                    52.0 - 0.5 * s,
-                    WATER_LEVEL - 0.85 + 0.12 * (1.3 * s).sin(),
+                    -6.0 + way * HEADING.cos(),
+                    52.0 + way * HEADING.sin(),
+                    WATER_LEVEL - 1.05 + 0.10 * (1.3 * s).sin(),
                 ]
             } else {
                 [0.0; 3]
             },
-            heading: if afloat { 0.35 + 0.035 * s } else { 0.0 },
+            heading: if afloat { HEADING } else { 0.0 },
             tilt: if afloat {
                 [0.022 * (1.1 * s + 0.7).sin(), 0.03 * (1.45 * s).sin()]
             } else {
@@ -168,10 +208,31 @@ impl Pose {
             valve: Section::default(),
             locks: [Section::default(); 2],
             nose: Section::default(),
+            sweep: 0.52 * swing * row,
+            dip: dip * row,
+            lean: 0.06 + 0.26 * swing * row,
+            wave: ease(t, ROWED + 0.6, ROWED + 1.3),
+            rings: [[0.0, 0.0, -1.0]; 8],
         };
         pose.valve = section(VALVE[0], VALVE[1], &pose);
         pose.locks = [-1.0, 1.0].map(|side| section(-0.6, side * HALF[1], &pose));
         pose.nose = section(HALF[0], 0.0, &pose);
+        if afloat {
+            let last = ((s / STROKE + 0.9 - PULL).floor() - 0.9 + PULL) * STROKE;
+            for (i, ring) in pose.rings.iter_mut().enumerate() {
+                let when = last - STROKE * (i / 2) as f64;
+                if when + AFLOAT < ROWED + 0.3 {
+                    let side = if i % 2 == 0 { -1.0 } else { 1.0 };
+                    let d = yaw([-4.9, 12.2 * side, 0.0], HEADING);
+                    let w = progress(when);
+                    *ring = [
+                        -6.0 + w * HEADING.cos() + d[0],
+                        52.0 + w * HEADING.sin() + d[1],
+                        s - when,
+                    ];
+                }
+            }
+        }
         pose
     }
 
@@ -184,6 +245,22 @@ impl Pose {
         let q = pitch(roll(q, self.tilt[1]), self.tilt[0]);
         add(self.at, yaw(q, self.heading))
     }
+}
+
+/// Course on the water, seconds per stroke, share of the pull, last stroke.
+const HEADING: f64 = 0.55;
+const STROKE: f64 = 2.7;
+const PULL: f64 = 0.42;
+const ROWED: f64 = 46.2;
+
+/// Distance rowed after `s` seconds: faster during each pull.
+fn progress(s: f64) -> f64 {
+    let stop = ROWED - AFLOAT + 0.5;
+    let over = (s - stop).max(0.0);
+    let speed = 2.5;
+    let surge = 0.22 * (TAU * (s.min(stop) / STROKE + 0.45)).sin();
+    // Glides on when the rowing ends.
+    speed * s.min(stop) + surge + speed * 3.0 * (1.0 - (-over / 3.0).exp())
 }
 
 /// Signed distance to the centre line of the hose (negative inside).
@@ -482,22 +559,57 @@ fn waves(x: f64, y: f64, t: f64) -> f64 {
     calm * (swell + gusts * chop)
 }
 
-fn lake([x, y, z]: V, t: f64) -> u8 {
+/// Rings where the blades left the water and ripples along the hull.
+fn wake(x: f64, y: f64, s: &Pose) -> f64 {
+    if s.t < AFLOAT {
+        return 0.0;
+    }
+    let mut h = 0.0;
+    for [cx, cy, age] in s.rings {
+        let r = (x - cx).hypot(y - cy);
+        let front = 0.7 + 2.6 * age;
+        if age >= 0.0 && r < front + 2.0 {
+            let shape = (-((r - 0.6 * front) / (0.45 * front)).powi(2)).exp();
+            h += 0.17 * (-0.55 * age).exp() * shape * (3.4 * (r - front)).cos();
+        }
+    }
+    let q = s.local([x, y, WATER_LEVEL]);
+    let d = outline(q[0], q[1]) - 1.6;
+    if (0.0..7.0).contains(&d) {
+        let bow = 0.4 + 0.6 * ease(q[0], -8.0, 8.0);
+        h += 0.09 * bow * (-0.45 * d).exp() * (2.3 * d - 3.0 * s.t).cos();
+    }
+    h.clamp(-0.22, 0.22)
+}
+
+fn lake([x, y, z]: V, s: &Pose) -> u8 {
     let inside = x.abs() < 300.0 && y > 6.0 && y < 215.0 && z > WATER_LEVEL - 2.5;
     // Below the beach the water ends, so the shore line comes out by itself.
     let height = z - WATER_LEVEL;
-    let wet = height < -0.4 || (height < 0.4 && height < waves(x, y, t));
+    let wet = height < -0.6 || (height < 0.6 && height < waves(x, y, s.t) + wake(x, y, s));
+    if wet && s.t >= AFLOAT && height > -2.0 {
+        // No water inside the boat.
+        let q = s.local([x, y, z]);
+        if q[2] > 0.3 && outline(q[0], q[1]) < -0.5 {
+            return 0;
+        }
+    }
     u8::from(inside && wet) * WATER
 }
 
 /// Wooded far shore.
 fn forest([x, y, z]: V) -> u8 {
-    if x.abs() > 420.0 || !(212.0..232.0).contains(&y) || z < -4.0 {
+    if x.abs() > 420.0 || z < -4.0 {
+        return 0;
+    }
+    // On the right the shore bends towards the viewer.
+    let bank = 215.0 - 0.9 * (x - 120.0).max(0.0);
+    if !(bank - 3.0..bank + 17.0).contains(&y) {
         return 0;
     }
     let tree = noise(0.33 * x, 3.0) * 4.5 + 2.4 * noise(0.9 * x, 8.0);
     let h = 6.0 + 9.0 * noise(0.022 * x + 4.0, 1.0) + tree;
-    let front = 215.0 + 1.8 * noise(0.4 * x, 0.45 * z) + 0.28 * z.max(0.0);
+    let front = bank + 1.8 * noise(0.4 * x, 0.45 * z) + 0.28 * z.max(0.0);
     u8::from(z < h && y > front) * FOREST
 }
 
@@ -665,7 +777,10 @@ fn oar(p: V, i: usize, s: &Pose) -> u8 {
     let l = len(sub(b, a));
     let d = sub(q, a);
     let u = dot(d, axis);
-    let flat = across(axis, [0.0, 0.0, 1.0]);
+    let up = across(axis, [0.0, 0.0, 1.0]);
+    // The blade is upright in the water and flat in the air.
+    let (sn, c) = (s.dip * PI / 2.0).sin_cos();
+    let flat = add(mul(up, c), mul(cross(axis, up), sn));
     let wide = cross(axis, flat);
     let (h, w) = (dot(d, flat), dot(d, wide));
     let mut out = Blend::new();
@@ -682,14 +797,199 @@ fn oar(p: V, i: usize, s: &Pose) -> u8 {
     out.material()
 }
 
+/// From the boat to the rower, who sits on the front seat and looks to the
+/// stern, and back again.
+fn seat_frame([x, y, z]: V) -> V {
+    [2.6 - x, -y, z]
+}
+
+const HIP: V = [0.0, 0.0, 4.35];
+
+struct Rower {
+    head: V,
+    turn: f64,
+    arms: [Arm; 2],
+}
+
+impl Rower {
+    fn new(s: &Pose) -> Self {
+        let arms = [0, 1].map(|i| {
+            // Oar 0 is at her left hand.
+            let y = if i == 0 { 1.0 } else { -1.0 };
+            let (grip, blade) = oar_ends(i, s);
+            let hold = seat_frame(mix(grip, blade, 0.045));
+            let shoulder = Self::torso(s, [0.05, 1.45 * y, 4.75]);
+            let mut target = add(hold, [-0.72, 0.12 * y, 0.36]);
+            let mut pole = [-0.3, 0.9 * y, -0.6];
+            let mut palm = [0.35, 0.0, -1.0];
+            let mut curl = 0.95;
+            if i == 0 {
+                let sway = 0.75 * (7.5 * s.t).sin() * s.wave;
+                target = mix(target, [1.2, 3.3 + sway, 12.6], s.wave);
+                pole = mix(pole, [0.0, 1.0, -0.6], s.wave);
+                palm = mix(palm, [1.0, 0.25, 0.0], s.wave);
+                curl *= 1.0 - 0.93 * s.wave;
+            }
+            let mut arm = Arm::reach(shoulder, target, pole, palm, curl);
+            arm.thumb = y;
+            arm
+        });
+        Rower {
+            head: Self::torso(s, [0.15, 0.0, 7.35]),
+            turn: 0.30 + 0.30 * s.wave,
+            arms,
+        }
+    }
+
+    /// Point of the upright upper body, leaning with the stroke.
+    fn torso(s: &Pose, q: V) -> V {
+        add(HIP, pitch(q, -s.lean))
+    }
+
+    fn body(&self, p: V, s: &Pose) -> u8 {
+        let mut b = Blend::new();
+        let q = pitch(sub(p, HIP), s.lean);
+        for y in [-1.0, 1.0] {
+            let knee = [2.85, 1.25 * y, 4.35];
+            let ankle = [4.75, 1.15 * y, 2.35];
+            b.put(limb(p, [0.0, 0.75 * y, 4.15], knee, 0.92, 0.70), JEANS, 0.2);
+            b.put(limb(p, knee, ankle, 0.70, 0.46), JEANS, 0.1);
+            let shoe = pitch(sub(p, ankle), 0.25);
+            b.put(
+                egg(shoe, [0.42, 0.0, -0.30], [1.05, 0.52, 0.45]),
+                TRIM,
+                0.05,
+            );
+        }
+        b.put(egg(p, [-0.1, 0.0, 4.2], [1.25, 1.5, 1.0]), JEANS, 0.25);
+        // Shirt, above it the life vest with straps.
+        b.put(
+            limb(q, [0.0, 0.0, 0.6], [0.0, 0.0, 3.6], 1.22, 1.30),
+            SHIRT,
+            0.25,
+        );
+        b.put(
+            limb(q, [0.0, -1.2, 4.55], [0.0, 1.2, 4.55], 0.72, 0.72),
+            SHIRT,
+            0.6,
+        );
+        let shell = {
+            let mut t = Blend::new();
+            t.put(
+                limb(q, [0.0, 0.0, 0.6], [0.0, 0.0, 3.6], 1.22, 1.30),
+                SHIRT,
+                0.0,
+            );
+            t.put(
+                limb(q, [0.0, -1.2, 4.55], [0.0, 1.2, 4.55], 0.72, 0.72),
+                SHIRT,
+                0.6,
+            );
+            t.d
+        };
+        let neck = q[0] > 0.0 && q[1].abs() < 0.12 + 0.42 * (q[2] - 3.7).max(0.0);
+        let arms = q[1].abs() < 1.55 - 0.25 * (q[2] - 3.4).max(0.0);
+        if (0.75..5.0).contains(&q[2]) && arms {
+            let puff = 0.27 + 0.05 * (TAU * q[2] / 1.35).cos();
+            if !neck && !(q[0] > 0.0 && q[1].abs() < 0.07) {
+                b.put(shell - puff, VEST, 0.0);
+            }
+            if (q[2].rem_euclid(1.35) - 0.68).abs() < 0.12 && q[2] < 3.6 {
+                b.put(shell - 0.33, KEEL, 0.0);
+            }
+        }
+        b.put(
+            limb(q, [0.0, 0.0, 4.9], [0.1, 0.0, 6.3], 0.52, 0.5),
+            SKIN,
+            0.2,
+        );
+        self.head(p, s, &mut b);
+        b.material()
+    }
+
+    fn head(&self, p: V, s: &Pose, b: &mut Blend) {
+        let h = yaw(sub(p, self.head), -self.turn);
+        if len(h) > 6.0 {
+            return;
+        }
+        b.put(egg(h, [0.0; 3], [1.42, 1.32, 1.52]), SKIN, 0.1);
+        b.put(ball(h, [1.42, 0.0, -0.12], 0.20), SKIN, 0.12);
+        let blink = (s.t % 3.1) < 0.13;
+        for y in [-1.0, 1.0] {
+            let tall = if blink { 0.05 } else { 0.27 };
+            b.put(
+                egg(h, [1.27, 0.47 * y, 0.16], [0.18, 0.18, tall]),
+                KEEL,
+                0.02,
+            );
+            if !blink {
+                b.put(ball(h, [1.44, 0.42 * y, 0.27], 0.075), TRIM, 0.0);
+            }
+            let brow = limb(
+                h,
+                [1.33, 0.28 * y, 0.60],
+                [1.18, 0.72 * y, 0.56],
+                0.07,
+                0.05,
+            );
+            b.put(brow, HAIR, 0.02);
+            b.put(ball(h, [1.05, 0.78 * y, -0.28], 0.27), CHEEK, 0.05);
+            // Smile.
+            let smile = limb(h, [1.33, 0.0, -0.66], [1.20, 0.42 * y, -0.50], 0.085, 0.05);
+            b.put(smile, LIP, 0.0);
+            // Hair at the sides.
+            b.put(
+                egg(h, [0.0, 1.22 * y, -0.15], [0.62, 0.32, 1.05]),
+                HAIR,
+                0.1,
+            );
+        }
+        b.put(ball(h, [-0.16, 0.0, 0.16], 1.48), HAIR, 0.05);
+        // Ponytail, swings with the stroke.
+        let swing = 0.9 * s.lean;
+        let tail = [
+            [-1.45, 0.0, 0.10],
+            [-2.05, 0.05, -0.55],
+            [-2.05 + swing, 0.10, -1.75],
+            [-1.80 + 1.6 * swing, 0.05, -2.80],
+        ];
+        for (w, r) in tail.windows(2).zip([0.34, 0.46, 0.38]) {
+            b.put(limb(h, w[0], w[1], r, r - 0.08), HAIR, 0.12);
+        }
+        b.put(ball(h, tail[0], 0.36), LIP, 0.03);
+        // Straw hat with a ribbon.
+        let k = [h[0] + 0.28 * (h[2] - 0.9), h[1], h[2] - 0.22 * h[0]];
+        let r = k[0].hypot(k[1]);
+        let weave = 0.02 * (16.0 * r).sin();
+        let edge = k[2] - 0.92 + 0.035 * (r - 1.2).max(0.0).powi(2);
+        b.put((r - 2.55).max(edge.abs() - 0.11) + weave, STRAW, 0.0);
+        let crown = egg(k, [0.0, 0.0, 0.95], [1.50, 1.45, 1.30]).max(0.9 - k[2]);
+        b.put(crown, STRAW, 0.08);
+        if (1.02..1.42).contains(&k[2]) {
+            b.put(crown - 0.07, LIP, 0.0);
+        }
+    }
+
+    fn arm(&self, p: V, i: usize) -> u8 {
+        let a = &self.arms[i];
+        let mut b = Blend::new();
+        b.put(limb(p, a.shoulder, a.elbow, 0.62, 0.42), SKIN, 0.05);
+        b.put(limb(p, a.elbow, a.wrist, 0.42, 0.29), SKIN, 0.1);
+        let sleeve = mix(a.shoulder, a.elbow, 0.45);
+        b.put(limb(p, a.shoulder, sleeve, 0.72, 0.66), SHIRT, 0.0);
+        a.put_hand(&mut b, p, SKIN);
+        b.material()
+    }
+}
+
 /// Grip and blade end; in boat coordinates once it floats.
 fn oar_ends(i: usize, s: &Pose) -> (V, V) {
     if s.t >= AFLOAT {
-        // Shipped: resting in the rowlocks, blades above the water.
         let side = if i == 0 { -1.0 } else { 1.0 };
         let lock = s.locks[i];
         let pin = [-0.6, side * HALF[1], lock.z + lock.b + 0.5];
-        let dir = unit([-0.45, side, -0.10]);
+        let (sn, c) = s.sweep.sin_cos();
+        let dir = unit([sn, side * c, -0.16 - 0.24 * s.dip]);
         (sub(pin, mul(dir, 4.2)), add(pin, mul(dir, 9.8)))
     } else {
         let y = -11.6 - 1.3 * i as f64;
@@ -704,12 +1004,14 @@ fn oar_ends(i: usize, s: &Pose) -> (V, V) {
 
 // -------------------------------------------------------------------- scene
 const FIRST_REED: usize = 9;
-const PARTS: usize = FIRST_REED + REEDS.len();
+/// Body and arms of the rower.
+const ROWER: usize = FIRST_REED + REEDS.len();
+const PARTS: usize = ROWER + 3;
 
-fn scene(p: V, part: usize, s: &Pose, hose: &[V; 41]) -> u8 {
+fn scene(p: V, part: usize, s: &Pose, hose: &[V; 41], rower: &Rower) -> u8 {
     match part {
         0 => beach(p),
-        1 => lake(p, s.t),
+        1 => lake(p, s),
         2 => forest(p),
         3 => hills(p),
         4 => boat(p, s),
@@ -717,12 +1019,25 @@ fn scene(p: V, part: usize, s: &Pose, hose: &[V; 41]) -> u8 {
         6 if s.t < AFLOAT => hose_field(p, hose),
         6 => 0,
         7 | 8 => oar(p, part - 7, s),
+        ROWER.. => {
+            let q = seat_frame(s.local(p));
+            match part - ROWER {
+                _ if s.t < AFLOAT => 0,
+                0 => rower.body(q, s),
+                i => rower.arm(q, i - 1),
+            }
+        }
         i => reed(p, REEDS[i - FIRST_REED], s.t),
     }
 }
 
 fn inside(part: usize, s: &Pose, hose: &[V; 41]) -> V {
     match part {
+        ROWER => s.world(seat_frame(HIP)),
+        i if i > ROWER => {
+            let arm = Rower::new(s).arms[i - ROWER - 1];
+            s.world(seat_frame(mix(arm.shoulder, arm.elbow, 0.7)))
+        }
         0 => [0.0, 0.0, -2.0],
         1 => [0.0, 60.0, WATER_LEVEL - 1.0],
         2 => [0.0, 228.0, 1.0],
@@ -751,7 +1066,8 @@ fn inside(part: usize, s: &Pose, hose: &[V; 41]) -> V {
 
 fn resolutions() -> Vec<f64> {
     let mut res = vec![0.3, 0.9, 1.0, 2.5, 0.08, 0.07, 0.06, 0.08, 0.08];
-    res.resize(PARTS, 0.12);
+    res.resize(ROWER, 0.12);
+    res.resize(PARTS, 0.06);
     res
 }
 
@@ -810,9 +1126,12 @@ fn camera(t: f64, s: &Pose) -> Camera {
         ),
         // On the water.
         _ => {
-            let u = ease(t, AFLOAT - 2.0, LENGTH + 2.0);
-            let from = mix([-26.0, 22.0, 5.5], [-15.0, 14.0, 8.0], u);
-            Camera::look_at(from, add(s.at, [0.5, 0.0, 2.2])).with_fov(38.0)
+            // Moves along with the boat and comes closer.
+            let u = ease(t, AFLOAT, LENGTH - 1.5);
+            let boat = [s.at[0], s.at[1], WATER_LEVEL];
+            let from = mix([-19.0, -35.5, 9.0], [-19.5, -25.0, 10.5], u);
+            let to = mix([0.5, 0.0, 4.8], [0.0, 0.0, 5.7], u);
+            Camera::look_at(add(boat, from), add(boat, to)).with_fov(38.0)
         }
     }
 }
@@ -839,6 +1158,7 @@ fn main() {
     let times: Vec<f64> = (0..frames).map(|i| from + i as f64 / fps).collect();
     let poses: Vec<Pose> = times.iter().map(|&t| Pose::new(t)).collect();
     let hoses: Vec<_> = poses.iter().map(air_hose).collect();
+    let rowers: Vec<_> = poses.iter().map(Rower::new).collect();
     let (known, lines) = (poses.clone(), hoses.clone());
     let options = VideoOptions {
         frames,
@@ -865,7 +1185,15 @@ fn main() {
         },
         ..VideoOptions::default()
     };
-    let field = |p: V, f: Frame| scene(p, f.part, &poses[f.index], &hoses[f.index]);
+    let field = |p: V, f: Frame| {
+        scene(
+            p,
+            f.part,
+            &poses[f.index],
+            &hoses[f.index],
+            &rowers[f.index],
+        )
+    };
     let camera = |f: Frame| camera(times[f.index], &poses[f.index]);
     render_video(&field, &camera, &|_| lights(), &out, &options).unwrap();
 }
