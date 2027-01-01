@@ -294,16 +294,17 @@ def measure(path, text, voice):
         json.dump(found, open(kept + ".part", "w"))
         os.replace(kept + ".part", kept)
     r = json.load(open(kept))
-    return dict(path=path, x=x, sr=sr, length=len(x) / sr, words=same(text, r["heard"]), heard=r["heard"], like=float(np.array(r["who"]) @ voice), tune=r["tune"], gap=r["gap"])
+    return dict(path=path, x=x, sr=sr, length=len(x) / sr, words=same(text, r["heard"]), heard=r["heard"], like=float(np.sum(np.array(r["who"]) * voice)), tune=r["tune"], gap=r["gap"])
 
 
 def listen(folder, names):
     """Listen to the takes there are so far; `choose` then need not do it."""
     n = 0
     for i, voice, mood, text in parts():
-        if not names or i.split("-")[0] in names:
-            like = who(*load(f"{folder}/voice/{voice}.wav"))
-            n += len([measure(p, text, like) for p in sorted(glob(f"{folder}/takes/{i}_*.wav"))])
+        for p in sorted(glob(f"{folder}/takes/{i}_*.wav")) if not names or i.split("-")[0] in names else ():
+            if not os.path.exists(p[:-4] + ".json"):
+                measure(p, text, 0.0)
+                n += 1
     print(n, "takes")
 
 
@@ -342,6 +343,17 @@ def lips(x, sr, size=1.0):
 
 SIZE = {"ruth": 1.1, "emil": 1.04, "mia": 1.3, "computer": 1.1, "fahrer": 1.05}
 
+# Letters a second. The voices like to hurry; who remembers, regrets or tells
+# a story takes time.
+PACE = {"broemmel_narrator": 14.0, "broemmel_ashamed": 13.0, "broemmel_warm": 13.0, "broemmel_typing": 12.0, "broemmel_firm": 14.5, "broemmel_puzzled": 14.0,
+        "ruth_serious": 13.5, "ruth_firm": 15.0, "ruth_alarmed": 14.0, "tom_serious": 14.5, "mia_sad": 13.5, "adler_defeated": 14.0, "ruth": 15.5, "computer": 15.0}
+
+
+def slower(x, sr, k):
+    """The same voice with more time."""
+    import parselmouth
+    return parselmouth.praat.call(parselmouth.Sound(x, sr), "Lengthen (overlap-add)", 60, 600, k).values[0]
+
 
 def choose(folder, names):
     """The take with the right words, in the right voice, neither hasty nor slow."""
@@ -349,24 +361,31 @@ def choose(folder, names):
     files = {k: f"{OUT}/{k}.json" for k in ("lengths", "lips")}
     found = {k: json.load(open(p)) if os.path.exists(p) else {} for k, p in files.items()}
     pick = json.load(open(f"{folder}/pick.json")) if os.path.exists(f"{folder}/pick.json") else {}
-    best = {}
+    best, likes = {}, {}
     for i, voice, mood, text in parts():
         if names and i.split("-")[0] not in names:
             continue
-        like = who(*load(f"{folder}/voice/{voice}.wav"))
-        takes = [measure(p, text, like) for p in sorted(glob(f"{folder}/takes/{i}_*.wav"))]
+        if voice not in likes:
+            likes[voice] = who(*load(f"{folder}/voice/{voice}.wav"))
+        takes = [measure(p, text, likes[voice]) for p in sorted(glob(f"{folder}/takes/{i}_*.wav"))]
         if not takes:
             continue
+        # Neither hasty nor slow: as the mood wants it, or as most of them are.
         usual = np.median([r["length"] for r in takes])
+        usual = max(usual, min(1.3 * usual, len(text) / PACE.get(mood, 17.0)))
         for r in takes:
-            r["good"] = 3 * r["words"] + 1.5 * r["like"] - 1.2 * abs(math.log(r["length"] / usual)) - 0.5 * max(0, r["gap"] - 0.6)
+            r["good"] = 3 * r["words"] + 1.5 * r["like"] - 1.2 * abs(math.log(r["length"] / usual)) - 0.5 * max(0, r["gap"] - 0.9)
+            r["slower"] = min(1.13, max(1.0, usual / r["length"]))
         k = max(range(len(takes)), key=lambda k: takes[k]["good"])
         k = pick.get(i, k)
         best[i] = takes[k]
         print(f"{i:10}{text[:60]}")
         for j, r in enumerate(takes):
-            print(f"   {'*' if j == k else ' '}{j} {r['length']:5.2f} s {len(text) / r['length']:4.1f}/s  words {r['words']:.2f}  like {r['like']:.2f}  pitch {r['tune'][0]:3.0f} ({r['tune'][1]:3.0f}-{r['tune'][2]:3.0f})  gap {r['gap']:.2f}"
+            print(f"   {'*' if j == k else ' '}{j} {r['length']:5.2f} s *{r['slower']:.2f} {len(text) / r['length']:4.1f}/s  words {r['words']:.2f}  like {r['like']:.2f}  pitch {r['tune'][0]:3.0f} ({r['tune'][1]:3.0f}-{r['tune'][2]:3.0f})  gap {r['gap']:.2f}"
                   + (f"  {r['heard'][:70]}" if r["words"] < 0.97 else ""), flush=True)
+    for r in best.values():
+        if r["slower"] > 1.02:
+            r["x"] = slower(r["x"], r["sr"], r["slower"])
     rate = 24000
     lines = {}
     for i, r in best.items():
