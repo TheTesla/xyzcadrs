@@ -375,9 +375,13 @@ def music(folder, speaking):
     return x * np.interp(np.arange(N) / SR, at, 10 ** (k / 20)).astype(np.float32)
 
 
-def give_way(parts, room=11.0, but=("all1", "m3")):
+# Shouts need less room, and a soft question at a noisy table needs more.
+ROOM = {"all1": 6.0, "m3": 4.0, "m9": 16.0}
+
+
+def give_way(parts, room=11.0):
     """Where a voice is less than `room` decibels above everything else, music
-    and noises step back. Shouts may drown."""
+    and noises step back."""
     level = lambda x: 10 * math.log10(float((x ** 2).mean()) + 1e-12)
     voice = band(parts["voices"], 200, 5000, 2)
     rest = band(sum(x for k, x in parts.items() if k != "voices"), 200, 5000, 2)
@@ -385,8 +389,8 @@ def give_way(parts, room=11.0, but=("all1", "m3")):
     for line in CLOCK.lines:
         t0, t1 = S(line["id"]), E(line["id"])
         a, b = round(t0 * SR), round(t1 * SR)
-        need = room - (level(voice[:, a:b]) - level(rest[:, a:b]))
-        if need > 0 and line["id"] not in but:
+        need = ROOM.get(line["id"], room) - (level(voice[:, a:b]) - level(rest[:, a:b]))
+        if need > 0:
             a, b = max(0, round(t0 * 100) - 15), round(t1 * 100) + 15
             less[a:b] = np.maximum(less[a:b], need)
     w = np.hanning(31)

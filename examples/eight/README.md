@@ -1,7 +1,7 @@
 # Um acht gehen die Lichter aus
 
-*The lights go out at eight.* A puppet film of ten minutes, in German, with
-German and English subtitles.
+*The lights go out at eight.* A puppet film of nine and a half minutes, in
+German, with German and English subtitles.
 
 Herbert Brömmel, retired from the railways, hears everything through his wall
 and understands nothing. On one side lives Ruth Blum, 81, who is Jewish and
@@ -47,7 +47,8 @@ There is no modelled mesh, no recorded sound and no recorded voice.
   feet that stay where they stand. Like puppets that somebody moves by hand
   they change their pose twelve times a second; only the camera moves at 24.
   `check.py` looks at every pose of the film: knees that bend backwards, feet
-  that slide, hands that do not arrive, heads that turn too fast.
+  that slide, hands that do not arrive, heads that turn too fast, people who
+  stand between the camera and somebody who speaks.
 - **Black and white is a place.** Each thing knows in whose world it is, and
   light carries it: behind Brömmel's door the colors begin
   (`Picture.color` in `kit.py`).
@@ -56,7 +57,8 @@ There is no modelled mesh, no recorded sound and no recorded voice.
   whether it is still the same person, and the resonances of the recording
   move the lips.
 - **The noises** (`noises.py`) are formulas, from the footstep in the snow to
-  the purring of the cat.
+  the purring of the cat. In the mix (`sound.py`) they and the music step back
+  as far as each line needs to be understood.
 - **The music** (`music.py`) is made of one tune of eight notes, one for each
   window. As long as Brömmel's window is dark, the eighth note is missing.
 - **`script.py` is the screenplay.** Lines and pauses are written there once;

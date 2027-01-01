@@ -410,6 +410,60 @@ def slower(x, sr, k):
     return parselmouth.praat.call(parselmouth.Sound(x, sr), "Lengthen (overlap-add)", 60, 600, k).values[0]
 
 
+def along(x, lead, sr):
+    """`x` spoken in the time of `lead`: the same sounds at the same moments
+    (dynamic time warping), put together from pieces that fit each other."""
+    hop, size = sr // 100, sr // 25
+
+    def heard(x):
+        x = np.pad(x, (size // 2, size))
+        f = np.abs(np.fft.rfft(np.stack([x[i:i + size] * np.hanning(size) for i in range(0, len(x) - size, hop)])))
+        edge = np.linspace(0, 2595 * np.log10(1 + 7000 / 700), 24)
+        at = np.searchsorted(np.fft.rfftfreq(size, 1 / sr), 700 * (10 ** (edge / 2595) - 1))
+        f = np.log(np.stack([f[:, a:max(b, a + 1)].mean(1) for a, b in zip(at, at[1:])], 1) + 1e-3 * f.max())
+        return (f - f.mean(0)) / f.std()
+    a, b = heard(lead), heard(x)
+    far = np.linalg.norm(a[:, None] - b[None], axis=2)
+    cost = np.full((len(a) + 1, len(b) + 1), np.inf)
+    cost[0, 0] = 0
+    for i in range(len(a)):
+        for j in range(len(b)):
+            cost[i + 1, j + 1] = far[i, j] + min(cost[i, j], cost[i, j + 1] + 1, cost[i + 1, j] + 1)
+    i, j, when = len(a), len(b), {}
+    while i and j:
+        when.setdefault(i - 1, []).append(j - 1)
+        i, j = min(((i - 1, j - 1), (i - 1, j), (i, j - 1)), key=lambda q: cost[q])
+    when = np.array([np.mean(when[i]) for i in range(len(a))])
+    when = np.convolve(np.pad(when, 4, "edge"), np.hanning(11)[1:-1] / np.hanning(11).sum(), "valid") * hop
+    out, near = np.zeros(len(a) * hop + 2 * size), sr // 100
+    y = np.pad(x, (size + near, 2 * size + near))
+    w, last = np.hanning(size + 1)[:size], None
+    for k in range(0, len(a) * hop, size // 2):
+        at = int(np.interp(k, np.arange(len(a)) * hop, when)) + size + near
+        if last is not None:
+            # Where does it go on best from the piece before?
+            r = range(-near, near, 4)
+            at += max(r, key=lambda d: float(y[at + d:at + d + size] @ last))
+        out[k:k + size] += y[at:at + size] * w
+        last = y[at + size // 2:at + size // 2 + size]
+    return out[size // 2:len(a) * hop]
+
+
+def together(xs, sr, length):
+    """Many voices shout one word, syllable on syllable; the first one leads."""
+    out = np.zeros(int((length + 0.3) * sr))
+    lead = None
+    for k, (x, gain) in enumerate(xs):
+        if lead is None:
+            lead = x = slower(x, sr, length / (len(x) / sr))
+        else:
+            x = along(x, lead, sr)
+        at = int(0.025 * ((k * 0.618) % 1) * sr)
+        n = min(len(x), len(out) - at)
+        out[at:at + n] += x[:n] / np.sqrt((x ** 2).mean()) * 10 ** (gain / 20)
+    return out
+
+
 def choose(folder, names):
     """The take with the right words, in the right voice, neither hasty nor slow."""
     os.makedirs(OUT, exist_ok=True)
@@ -438,8 +492,8 @@ def choose(folder, names):
         for j, r in enumerate(takes):
             print(f"   {'*' if j == k else ' '}{j} {r['length']:5.2f} s *{r['slower']:.2f} {len(text) / r['length']:4.1f}/s  words {r['words']:.2f}  like {r['like']:.2f}  pitch {r['tune'][0]:3.0f} ({r['tune'][1]:3.0f}-{r['tune'][2]:3.0f})  gap {r['gap']:.2f}"
                   + (f"  {r['heard'][:70]}" if r["words"] < 0.97 else ""), flush=True)
-    for r in best.values():
-        if r["slower"] > 1.02:
+    for i, r in best.items():
+        if r["slower"] > 1.02 and not i.startswith("all"):      # a chorus has one time
             r["x"] = slower(r["x"], r["sr"], r["slower"])
     rate = 24000
     lines = {}
@@ -448,12 +502,16 @@ def choose(folder, names):
     for i, rs in lines.items():
         voice = {"off": "broemmel", "all": "mia"}.get(LINES[i]["who"], LINES[i]["who"])
         xs = [r["x"] / np.sqrt((r["x"] ** 2).mean()) for r in rs]
-        if i == "all1":                         # the neighbors, too, each a little late
-            xs += [x / np.sqrt((x ** 2).mean()) * 0.7 for x in (trimmed(*load(p)) for p in sorted(glob(f"{folder}/cast/crowd_[0-9][01].wav"))) if 0.8 < len(x) / rate < 1.5]
-        late = [0.0] + [0.02 + 0.13 * ((k * 0.618) % 1) for k in range(1, len(xs))]
-        x = np.zeros(max(len(x) + int(d * rate) for x, d in zip(xs, late)))
-        for y, d in zip(xs, late):
-            x[int(d * rate):int(d * rate) + len(y)] += y
+        if i == "all1":                         # the neighbors, too
+            crowd = [x for x in (trimmed(*load(p)) for p in sorted(glob(f"{folder}/cast/crowd_[0-9][01].wav"))) if 0.8 < len(x) / rate < 1.5]
+            x = together([(x, 0.0 if k == 0 else -2.0) for k, x in enumerate(xs)] + [(x, -5.0) for x in crowd[:4]], rate, 1.1)
+        elif len(xs) > 1:
+            late = [0.0] + [0.02 + 0.13 * ((k * 0.618) % 1) for k in range(1, len(xs))]
+            x = np.zeros(max(len(x) + int(d * rate) for x, d in zip(xs, late)))
+            for y, d in zip(xs, late):
+                x[int(d * rate):int(d * rate) + len(y)] += y
+        else:
+            x = xs[0]
         x *= 0.5 / np.abs(x).max()
         wavfile.write(f"{OUT}/{i}.wav", rate, (x * 32767).astype(np.int16))
         found["lengths"][i] = round(len(x) / rate, 3)
