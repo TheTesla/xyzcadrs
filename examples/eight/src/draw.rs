@@ -1,6 +1,6 @@
 //! Light: every pixel follows a few paths from the eye to the lamps.
 //!
-//! Sixteen rays travel together. They belong to pixels four apart but share
+//! Sixteen rays travel together. They belong to pixels about four apart but share
 //! their place in the pattern of random numbers, so they stay close to each
 //! other after a bounce; the other fifteen groups fill the gaps in between.
 
@@ -458,10 +458,18 @@ impl Scene {
             .map(|tile| {
                 let (x0, y0) = (tile % tx * T, tile / tx * T);
                 let mut out: Box<Cell> = Box::new(([[0.0; 3]; 256], [[0.0; 3]; 256], [[0.0; 3]; 256], [0.0; 256], [[0.0; 3]; 256], [0.0; 256]));
+                // Every cell of four by four pixels is shuffled in its own way,
+                // or the noise would look like a fabric to the denoiser.
+                let cells: [u32; 16] = std::array::from_fn(|k| mix32((tile as u32 * 16 + k as u32).wrapping_mul(0x9e37_79b9) ^ 0x51ed));
                 for rank in 0..16usize {
-                    let (i, j) = (rank % 4, rank / 4);
-                    let px: [f32; 16] = std::array::from_fn(|k| (x0 + i + 4 * (k % 4)) as f32);
-                    let py: [f32; 16] = std::array::from_fn(|k| (y0 + j + 4 * (k / 4)) as f32);
+                    let spot: [(usize, usize); 16] = std::array::from_fn(|k| {
+                        let q = cells[k] as usize;
+                        let (i, j) = if q & 1 == 0 { (rank % 4, rank / 4) } else { (rank / 4, rank % 4) };
+                        let (i, j) = (if q & 2 == 0 { i } else { 3 - i }, if q & 4 == 0 { j } else { 3 - j });
+                        (4 * (k % 4) + (i + (q >> 3)) % 4, 4 * (k / 4) + (j + (q >> 5)) % 4)
+                    });
+                    let px: [f32; 16] = std::array::from_fn(|k| (x0 + spot[k].0) as f32);
+                    let py: [f32; 16] = std::array::from_fn(|k| (y0 + spot[k].1) as f32);
                     let live = M((0..16).fold(0, |m, k| {
                         m | u16::from(px[k] < w as f32 && py[k] < h as f32) << k
                     }));
@@ -512,7 +520,7 @@ impl Scene {
                             let c = [c.x.store(), c.y.store(), c.z.store()];
                             for k in 0..16 {
                                 if live.0 >> k & 1 == 1 {
-                                    let at = (j + 4 * (k / 4)) * T + i + 4 * (k % 4);
+                                    let at = spot[k].1 * T + spot[k].0;
                                     for n in 0..3 {
                                         let x = c[n][k];
                                         to[at][n] += if x.is_finite() { x.min(top) } else { 0.0 } / samples as f32;
@@ -526,7 +534,7 @@ impl Scene {
                         put(&mut out.4, haze, 20.0);
                         let (t, l) = (tone.store(), far.store());
                         for k in 0..16 {
-                            let at = (j + 4 * (k / 4)) * T + i + 4 * (k % 4);
+                            let at = spot[k].1 * T + spot[k].0;
                             out.3[at] += t[k] / samples as f32;
                             out.5[at] += l[k].max(0.05).ln() / samples as f32;
                         }
