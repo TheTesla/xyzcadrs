@@ -10,6 +10,7 @@ import sys
 import numpy as np
 from numba import njit
 from scipy.io import wavfile
+from scipy.ndimage import gaussian_filter1d
 from scipy.signal import butter, fftconvolve, resample_poly, sosfilt
 
 import script
@@ -422,27 +423,45 @@ def cannon():
 
 
 def leak(beats):
-    """The last letter loses its air. Lips of foil, flying around."""
+    """The last letter loses its air. Lips of foil, flying around, and then
+    past the listener: the way is that of `act` in word.rs."""
     n = int(beats * BEAT)
     t = np.arange(n) / SR
-    u = t / t[-1]
+    a = np.arange(n) / BEAT
+    u = np.minimum(a / 3.1, 1)
+    far = np.interp(a, [0, 1, 1.5, 2, 2.3, 2.5, 2.7, 2.8, 2.9, 3, 3.1, 3.5],
+                    [9.5, 8.1, 7.5, 5.6, 4.1, 3.0, 2.0, 1.5, 1.05, 0.9, 1.3, 4.5])
+    side = np.interp(a, [0, 0.4, 0.7, 1, 1.3, 2, 2.4, 2.6, 2.8, 3],
+                     [0.5, 0.35, 0.1, -0.05, 0.05, 0.12, 0.2, 0.35, 0.7, 1])
+    far, side = (gaussian_filter1d(x, 0.04 * BEAT, mode="nearest") for x in (far, side))
+    # What comes closer sounds higher. More so here than in real life.
+    shift = 1 - 6 * np.gradient(far) * SR / 343
     # The lips flutter, slower as the pressure falls, and not evenly.
     wobble = np.cumsum(rng.standard_normal(n)) / math.sqrt(SR) * 2.2
     wobble = steep(wobble, "high", 1.5, 2)
-    f = (150 - 78 * u) * (1 + 0.20 * np.sin(TAU * 3.1 * t) + 0.25 * np.tanh(wobble))
+    f = (150 - 62 * u) * (1 + 0.20 * np.sin(TAU * 3.1 * t) + 0.25 * np.tanh(wobble)) * shift
     p = np.cumsum(f) / SR % 1.0
     flap = np.exp(-p / 0.13) - 0.35
     y = np.tanh(2.2 * flap) + 0.5 * noise(n) * (p < 0.3)
-    wah = 620 + 420 * np.sin(TAU * 2.3 * t + 1) + 500 * (1 - u)
+    wah = (620 + 420 * np.sin(TAU * 2.3 * t + 1) + 500 * (1 - u)) * shift
     y = sweep(y, wah, 2.6, "band") * 1.3 + sweep(y, 2.6 * wah, 3.0, "band") * 0.7
-    hiss = sweep(noise(n), 4200 - 1500 * u, 0.9, "band") * 0.5
-    e = smooth(t, 0, 0.05) * (1 - 0.55 * u) * (1 - smooth(u, 0.93, 1.0))
-    # It circles: left, right, near, far.
-    turn = 5.4 * t / (BEAT / SR) + 0.35 * np.sin(9 * t / (BEAT / SR))
-    pan = np.clip(0.75 * np.cos(turn), -1, 1)
-    near = 0.75 + 0.35 * np.sin(turn)
-    x = (y + hiss) * e * near
-    return np.stack([x * np.cos((pan + 1) * np.pi / 4), x * np.sin((pan + 1) * np.pi / 4)]) * 1.3
+    hiss = sweep(noise(n), (4200 - 1500 * u) * shift, 0.9, "band") * (0.4 + 0.7 / far)
+    e = smooth(t, 0, 0.05) * (1 - 0.45 * u) * (1 - smooth(a, 3.0, beats))
+    # It circles a bit more than one sees.
+    turn = 5.4 * a + 0.35 * np.sin(9 * a)
+    free = 1 - smooth(a, 1.3, 2.2)
+    pan = np.clip(side + 0.45 * np.cos(turn) * free, -1, 1)
+    x = (y + hiss) * e * (1 + 0.3 * np.sin(turn) * free) * (8 / far) ** 0.55
+    return np.stack([x * np.cos((pan + 1) * np.pi / 4), x * np.sin((pan + 1) * np.pi / 4)]) * 1.1
+
+
+def flop():
+    """It falls down somewhere behind us."""
+    t = time(0.25)
+    thump = np.sin(TAU * np.cumsum(70 + 90 * np.exp(-t / 0.02)) / SR) * np.exp(-t / 0.045)
+    crackle = sweep(noise(len(t)), 1500 + 1500 * np.exp(-t / 0.03), 0.8, "band") * np.exp(-t / 0.035)
+    crackle *= 0.5 + 0.5 * (rng.random(len(t)) < 0.15)
+    return fade(0.9 * thump + 0.8 * crackle, 0.001, 0.05)
 
 
 def squeal(beats):
@@ -764,7 +783,8 @@ def ending(kit):
     for i, note in enumerate((80, 84, 87, 92)):
         put("bells", bell(note, 3.6), 160 + 0.02 * i, 0.9, 0.3 * (i - 1.5))
     put("solo", squeal(0.72), 163.5, 0.7, 0.5)
-    put("solo", leak(3.1), 164.2, 1.9)
+    put("solo", leak(3.35), 164.2, 1.9)
+    put("solo", flop(), 167.56, 0.5, 0.6)
     # Light off.
     put("solo", key(1.0, 2), script.BLACK, 1.2)
     put("solo", kick(0.3, 70, 0.6), script.BLACK, 0.25)

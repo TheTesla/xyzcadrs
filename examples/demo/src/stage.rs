@@ -136,13 +136,17 @@ impl Stage {
 
         // Balls that part and meet again.
         let n = [1, 2, 3, 5, 6, 7, 8, 8][((t - 32.0).max(0.0) as usize).min(7)];
+        // More balls, smaller balls, without a step.
+        let many = 1.0 + (1..8).map(|i| glide(t, 31.0 + first(i) as f64, 31.5 + first(i) as f64)).sum::<f32>();
+        let small = mix(1.0, 0.74, glide(t, 32.6, 33.4)) / many.powf(0.42);
         let drops = (0..n)
             .map(|i| {
                 let a = i as f32 * 2.399_963 + 0.9 * (t as f32 - 32.0);
                 let b = i as f32 * 1.7 + 1.35 * (t as f32 - 32.0);
-                let born = if i == 0 { 1.0 } else { spring(t, 31.0 + first(i) as f64, 1.0) };
-                let far = if n == 1 { 0.0 } else { (0.62 + 0.20 * (b * 1.3).sin()) * born };
-                let r = mix(1.0, 0.74 / (n as f32).powf(0.42), glide(t, 32.6, 33.4)) * mix(0.3, 1.0, born);
+                // The first two leave the middle together.
+                let born = spring(t, 31.0 + first(i.max(1)) as f64, 1.0);
+                let far = (0.62 + 0.20 * (b * 1.3).sin()) * born;
+                let r = small * if i == 0 { 1.0 } else { mix(0.3, 1.0, born) };
                 ([far * a.cos(), far * a.sin(), far * 0.85 * b.sin()], r * (1.0 + 0.10 * pulse(t, 1.0, 5.0)))
             })
             .collect();
