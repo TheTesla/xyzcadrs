@@ -1,0 +1,19 @@
+TITEL
+1  f(x, y, z, t) | Ein Musikvideo aus Formeln
+2  Dieses Uhrwerk ist eine Formel | f(x, y, z, t)
+3  84 Sekunden Mathe, bei denen niemand einschläft | f(x, y, z, t)
+Englisch  f(x, y, z, t) | A music video made of formulas
+
+TAGS
+raymarching, signed distance field, SDF, implicit geometry, creative coding, demoscene, math art, generative art, procedural animation, fractal, menger sponge, gyroid, mechanical watch, music video, Rust, Python, Blender, CAD, Mathematik, Formeln, Musikvideo
+
+ANGEHEFTETER KOMMENTAR
+Welche Form soll als Nächstes eine Formel werden?
+
+EINSTELLUNGEN
+Sprache: kann leer bleiben, es wird nicht gesprochen.
+Kategorie: Musik.
+Zielgruppe: nicht speziell für Kinder.
+KI-Kennzeichnung: ja. YouTube verlangt sie, wenn KI-Musik im Mittelpunkt steht. Ob ein mit KI geschriebenes Musikprogramm darunter fällt, lässt die Hilfeseite offen; ankreuzen ist die sichere Wahl.
+Englisch: Titel und description.txt als Übersetzung eintragen, oder gleich als Haupttext nehmen.
+Thumbnail: thumbnail_1_uhrwerk.jpg. Dafür muss das Konto per Telefonnummer bestätigt sein. Mit den erweiterten Funktionen (Ausweis, Video oder genug Kanalverlauf) geht am Computer auch der A/B-Test mit allen drei.

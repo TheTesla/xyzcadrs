@@ -1,8 +1,8 @@
 # f(x, y, z, t)
 
 A music video of 84 seconds. Everything in it is a function: the shapes, the
-camera, the lights and the sound. There are no image files, no recorded
-sounds and no keyframes in this folder.
+camera, the lights and the sound. The film is made without image files,
+recorded sounds and keyframes.
 
 | Beats | Scene | File |
 |---|---|---|
@@ -54,3 +54,13 @@ $ python overlay.py parts sound.wav demo.mp4
 `demo film` writes segments of two seconds and keeps those that are there, so
 it can be stopped and started again. For a quick look take
 `--size=640x360 --spp=4 --fps=30`.
+
+## Show it
+
+`youtube/` holds thumbnails, title, description and settings for an upload.
+`poster.py` renders the thumbnails; `--eye`, `--aim` and `--fov` of
+`demo sheet` let the camera stand somewhere else than in the film.
+
+```console
+$ python poster.py look.jpg watch                # or: gold, word
+```

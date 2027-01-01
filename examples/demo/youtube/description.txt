@@ -1,0 +1,22 @@
+Almost everything here is a formula: shapes, light, camera and every sound. f(x, y, z, t)
+84 seconds from a ball through a fractal into a running watch. Best watched loud and in full screen.
+
+A ball is not a model here but a sentence: all points that are no further than one from the middle. A ray of light feels its way through the formula until it meets a surface. That is where the reflections, the soft shadows, the depth of field and the watch come from, in which each wheel turns exactly as fast as its teeth demand.
+Up to the foil balloons there is not a single triangle. The balloons are a joint effort: their shape comes from a formula, and Blender's cloth simulation blew them up.
+
+Please note: fast camera moves and flashes of light (never more than three per second at any place of the picture).
+
+CHAPTERS
+00:00 Ball
+00:19 Fractal
+00:30 Flight
+00:45 Watch
+01:00 Foil balloons
+
+HOW IT IS MADE
+Picture: a custom ray marcher in Rust, computed on the processor, without a graphics card. Not in real time.
+Music: 128 BPM, computed value by value in Python. No samples, no recordings.
+Programmed and composed with the help of AI.
+The video is part of xyzcadrs, a free project for geometry made of formulas: https://github.com/TheTesla/xyzcadrs
+
+#raymarching #creativecoding #demoscene

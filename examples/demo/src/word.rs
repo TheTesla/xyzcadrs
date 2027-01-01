@@ -503,6 +503,9 @@ impl Scene for Word {
     fn cam(&self) -> Cam {
         self.cam
     }
+    fn seen(&mut self, cam: Cam) {
+        self.cam = cam;
+    }
 
     #[inline(always)]
     fn dist(&self, p: V) -> F {

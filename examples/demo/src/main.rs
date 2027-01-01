@@ -2,7 +2,7 @@
 
 use demo::{beat, film, flight, march, stage, watch, word};
 use demo::film::Develop;
-use demo::march::{draw, Quality};
+use demo::march::{draw, Cam, Quality};
 use rayon::prelude::*;
 
 fn arg(name: &str) -> Option<String> {
@@ -22,7 +22,7 @@ fn main() {
     let q = Quality { width: w, height: h, samples, error };
     march::LINES.store(h, std::sync::atomic::Ordering::Relaxed);
     match args[0].as_str() {
-        // demo sheet out.png beat beat ...
+        // demo sheet out.png beat beat ...: also with another camera, see `other`
         "sheet" => {
             let times: Vec<f64> = args[2..].iter().map(|a| a.parse().unwrap()).collect();
             let cols = arg("cols").map_or(3, |s| s.parse().unwrap()).min(times.len());
@@ -87,6 +87,17 @@ fn encode(path: &str, (w, h): (usize, usize), fps: f64, pictures: impl Iterator<
     assert!(child.wait().unwrap().success(), "ffmpeg failed");
 }
 
+/// Another camera than that of the film, for posters:
+/// --eye=x,y,z --aim=x,y,z --fov=degrees --lens=radius --focus=distance
+fn other() -> Option<Cam> {
+    let point = |name: &str| {
+        let v: Vec<f32> = arg(name)?.split(',').map(|q| q.parse().unwrap()).collect();
+        Some([v[0], v[1], v[2]])
+    };
+    let number = |name: &str, or: f32| arg(name).map_or(or, |q| q.parse().unwrap());
+    Some(Cam::new(point("eye")?, point("aim")?, number("fov", 38.0)).lens(number("lens", 0.0), number("focus", 0.0)))
+}
+
 /// The picture at a beat, exposed for half the time until the next one.
 fn picture(b: f64, q: Quality, fps: f64, seed: u32) -> Vec<u8> {
     let look = look(b);
@@ -146,7 +157,13 @@ fn show<S: march::Scene>(
     seed: u32,
     at: impl Fn(f64, f64) -> S + Sync,
 ) -> film::Film {
-    let moment = |i: f64| at(start + open * i / n as f64, open / n as f64);
+    let moment = |i: f64| {
+        let mut s = at(start + open * i / n as f64, open / n as f64);
+        if let Some(cam) = other() {
+            s.seen(cam);
+        }
+        s
+    };
     let states: Vec<S> = (0..n).into_par_iter().map(|i| moment(i as f64 + 0.5)).collect();
     let cams: Vec<_> = (0..=n).map(|i| moment(i as f64).cam()).collect();
     draw(&states, &cams, q, seed)

@@ -73,7 +73,6 @@ pub struct Flight {
     /// Waves of light that run ahead: place and brightness.
     waves: [(f32, f32); 3],
     gears: f32,
-    shift: f32,
     fog: P3,
     /// Light that metal mirrors.
     tint: P3,
@@ -134,7 +133,6 @@ impl Flight {
             beat: p,
             waves,
             gears: 0.42 * u,
-            shift: 0.35 * (0.5 * u).sin(),
             fog,
             tint,
         }
@@ -205,6 +203,9 @@ impl Scene for Flight {
 
     fn cam(&self) -> Cam {
         self.cam
+    }
+    fn seen(&mut self, cam: Cam) {
+        self.cam = cam;
     }
 
     #[inline(always)]

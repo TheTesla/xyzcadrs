@@ -212,6 +212,8 @@ pub trait Scene: Sync + Send {
     const TRIS: bool = false;
 
     fn cam(&self) -> Cam;
+    /// Look from somewhere else.
+    fn seen(&mut self, cam: Cam);
     /// Distance to the nearest surface, negative inside.
     fn dist(&self, p: V) -> F;
     fn surf(&self, p: V, n: V, view: V) -> Surf;

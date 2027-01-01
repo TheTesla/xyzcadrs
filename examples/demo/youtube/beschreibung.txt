@@ -1,0 +1,22 @@
+Hier ist fast alles eine Formel: Form, Licht, Kamera und jeder Ton. f(x, y, z, t)
+84 Sekunden von der Kugel über das Fraktal bis ins laufende Uhrwerk. Am besten laut und im Vollbild.
+
+Eine Kugel ist hier kein Modell, sondern ein Satz: alle Punkte, die nicht weiter als eins von der Mitte entfernt sind. Ein Lichtstrahl tastet sich durch die Formel, bis er auf eine Oberfläche trifft. Daraus entstehen Spiegelungen, weiche Schatten, Tiefenschärfe und ein Uhrwerk, in dem sich jedes Rad genau so schnell dreht, wie seine Zähne es verlangen.
+Bis zu den Folienballons kommt das Bild ohne ein einziges Dreieck aus. Die Ballons sind ein Gemeinschaftswerk: Ihre Form kommt aus einer Formel, aufgeblasen hat sie die Stoffsimulation von Blender.
+
+Hinweis: schnelle Kamerafahrten und Lichtblitze (an keiner Stelle im Bild mehr als drei pro Sekunde).
+
+KAPITEL
+00:00 Kugel
+00:19 Fraktal
+00:30 Flug
+00:45 Uhrwerk
+01:00 Folienballons
+
+WIE ES GEMACHT IST
+Bild: ein eigener Raymarcher in Rust, auf dem Prozessor gerechnet, ohne Grafikkarte. Nicht in Echtzeit.
+Musik: 128 BPM, in Python Wert für Wert berechnet. Keine Samples, keine Aufnahmen.
+Programmiert und komponiert mit Hilfe von KI.
+Das Video gehört zu xyzcadrs, einem freien Projekt für Geometrie aus Formeln: https://github.com/TheTesla/xyzcadrs
+
+#raymarching #creativecoding #demoscene
