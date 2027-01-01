@@ -118,7 +118,8 @@ class Track:
         return np.asarray(v, float) if isinstance(v, (tuple, list, np.ndarray)) else float(v)
 
     def to(self, t, value, dur=0.35, over=0.0):
-        self.keys.append((t, self.pack(value), dur, over))
+        # What changes at once does so with a cut, and cuts are on the grid.
+        self.keys.append((t if dur else snap(t), self.pack(value), dur, over))
         self.keys.sort(key=lambda k: k[0])
 
     def at(self, t, view=None):
@@ -177,6 +178,7 @@ class Actor:
     def score(self, t, dur=0.35, over=0.0, **o):
         """From `t` on, go to these values. `see` takes points and actors;
         hands take points seen from the puppet, or ("world", x, y, z)."""
+        t = t if dur else snap(t)
         for k, v in o.items():
             if k == "see":
                 self.looks.append((t, Wish(v) if v is not None else None, dur))
@@ -197,17 +199,17 @@ class Actor:
 
     def sit(self, t, hip=0.50, forward=0.28, wide=0.12):
         """Sit down at once; `hip=None` stands up again."""
-        self.seat.append((t, None if hip is None else (hip, forward, wide)))
+        self.seat.append((snap(t), None if hip is None else (hip, forward, wide)))
         self.seat.sort(key=lambda q: q[0])
         return self
 
     def hold(self, draw, t0=-1e9, t1=1e9):
         """Draw something with every picture between two times."""
-        self.holds.append((t0, t1, draw))
+        self.holds.append((snap(t0), snap(t1), draw))
         return self
 
     def show(self, t, yes=True):
-        self.shown.append((t, yes))
+        self.shown.append((snap(t), yes))
         return self
 
     def turn(self, t, yaw, dur=0.5):
@@ -233,7 +235,7 @@ class Actor:
 
     def put(self, t, at, yaw=None):
         """Be somewhere else at once, off screen."""
-        self.moves.append(("put", t, 0.0, np.asarray(at, float), yaw))
+        self.moves.append(("put", snap(t), 0.0, np.asarray(at, float), yaw))
         self.moves.sort(key=lambda m: m[1])
         return self
 
@@ -393,18 +395,20 @@ class Actor:
                     q = root.inside(q) if frame == "world" else q
                 v = q if v is None else v + (q - v) * e
             setattr(p, k, tuple(v) if v is not None and (seen or swing) else None)
-        # Eyes.
+        # Eyes: from one point to the next by turning, and always past the
+        # front. A straight line between two points could go through the head.
+        up = self.height - self.puppet.body.hip + p.hip
         v = None
         for t0, wish, dur in self.looks:
             if t < t0:
                 break
-            if wish is None:
-                q = root.at(0, p.hip + 0.68, 3.0)
-            else:
-                q = wish.at(t)
+            d = np.array([0.0, 0.0, 3.0]) if wish is None else root.inside(wish.at(t)) - np.array([0, up, 0])
+            far = max(float(np.linalg.norm(d)), 1e-6)
+            q = np.array([math.atan2(d[0], d[2]), math.asin(clamp(d[1] / far, -1, 1)), far])
             v = q if v is None else v + (q - v) * ease((t - t0) / dur if dur > 0 else 1.0)
         if len(self.looks) > 1 or self.looks[0][1] is not None:
-            p.see = tuple(v)
+            y, x, far = v
+            p.see = tuple(root.at(far * math.cos(x) * math.sin(y), up + far * math.sin(x), far * math.cos(x) * math.cos(y)))
         # Talking.
         loud = 0.0
         for line in CLOCK.lines:

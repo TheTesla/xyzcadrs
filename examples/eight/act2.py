@@ -319,7 +319,7 @@ def dark_():
     r.score(-1e8, 0, see=m)
     done = [False]
     e.hold(lambda pic, w, t: cake(pic, (w.palm("left").at(0, 0.05, 0) + w.palm("right").at(0, 0.05, 0)) / 2 + (0, 0.030, 0), 8, False), -1e9, S("e3", -0.3))
-    m.walk(a + 0.02, a + 0.75, (1.18, -0.62), step=0.26, yaw=30)
+    m.walk(a + 0.02, a + 0.92, (1.18, -0.62), step=0.40, yaw=30, lift=0.10)
     m.score(a + 0.05, 0.25, left=(0.22, 0.98, 0.04), right=(-0.22, 0.98, 0.04), left_way=(0.2, 1, 0), right_way=(-0.2, 1, 0), left_fist=0, right_fist=0)
     stop = M("m4", 0.36)
     m.score(stop + 0.05, 0.35, left=(0.18, 0.62, 0.14), right=(-0.18, 0.62, 0.14), smile=0.0, brows=(0.6, -0.3)).score(stop + 0.9, 0.4, left=None, right=None, smile=-0.35)
@@ -340,7 +340,7 @@ def dark_():
     t4 = S("t4", -0.15)
     to.put(t4, (0.86, 0, -0.40), 52).score(t4, 0, see=(1.5, 1.2, 0.9), right=None, left=None)
     m.put(t4, (1.22, 0, -0.10), 46).score(t4, 0, see=(1.5, 1.2, 0.9), smile=-0.3, lids=0.15, brows=(0.6, -0.5))
-    to.score(t4, 0, left=("world", 1.17, 0.74, -0.16), left_way=(0.4, -0.5, 1), left_palm=(0.3, 1, 0), left_fist=0.2)
+    to.score(t4, 0, left=("world", 1.19, 0.97, -0.16), left_way=(0.4, -0.5, 1), left_palm=(0.3, 1, 0), left_fist=0.2)
     to.score(M("t4", 0.42), 0.6, see=m, lids=0.5, head=(0, 0, 0), brows=(0.2, 0.1))
     m.score(M("t4", 0.62), 0.5, see=to).score(E("t4", 0.1), 0.5, see=(1.4, 0.1, 0.6), lids=0.45, head=(0, 6, 0))
     to.score(E("t4", -0.2), 0.5, see=b, lids=0.25, brows=(0.0, 0.5))
@@ -394,7 +394,7 @@ def dark_():
     to.put(d, (1.05, 0, -0.52), 60).score(d, 0, left=None, right=None, see=m, lids=0.5, brows=(0.3, -0.4))
     e.put(d, (0.62, 0, -0.95), 50).score(d, 0, see=m, brows=(0.5, -0.6))
     b.put(d, (1.42, 0, 1.06), 105).score(d, 0, see=m, lids=0.3, lean=4, smile=-0.5, left=None, right=None, head=(0, 0, 0))
-    r.put(d, (2.72, 0, 1.06), -75).score(d, 0, see=m, lids=0.35, brows=(0.5, -0.7), smile=-0.2)
+    r.put(d, (2.42, 0, 1.06), -62).score(d, 0, see=m, lids=0.35, brows=(0.5, -0.7), smile=-0.2)
     m.score(E("m5", 0.5), 0.6, see=(1.95, 0.55, 0.0), lids=0.4, head=(0, 6, 0))
     b.score(E("m5", 0.4), 0.8, see=(2.05, 1.1, 1.54), lids=0.25)
     # Her hands, and his.

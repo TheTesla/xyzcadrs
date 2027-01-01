@@ -1,0 +1,117 @@
+"""Looks at every pose of the film: do knees bend forwards, do feet stand
+still while they carry somebody, do hands reach what they hold, does nobody
+jump, and is nobody inside somebody else?
+
+    check.py [SCENE ...]
+"""
+
+import sys
+
+import numpy as np
+
+import film
+from kit import Picture, turn
+from stage import Actor
+
+
+def seen(shot, actor, t):
+    return actor.visible(t) and (shot["only"] is None or actor.name in shot["only"]) and actor.name not in shot["without"] and \
+        (actor.place is None or shot["place"] in actor.place)
+
+
+def bones(actor, t):
+    """Joints of a puppet, and where its hands wanted to be."""
+    p = actor.pose(t)
+    q = actor.puppet.build(Picture(), p)
+    return dict(root=np.array(p.at), yaw=p.yaw, head=q.head.t.copy(), size=np.array(q.body.head), waist=q.waist.t.copy(), neck=q.neck.t.copy(),
+                hands=[arm[3].copy() for arm in q.arms], elbows=[arm[2].copy() for arm in q.arms], wish=[None if h is None else q.root.at(*h) for h in (p.left, p.right)],
+                hips=[leg[1].copy() for leg in q.legs], knees=[leg[2].copy() for leg in q.legs], feet=[leg[3].copy() for leg in q.legs],
+                ankle=q.body.foot, thick=q.body.thick, turned=q.head.r.copy())
+
+
+def look(name, scene, say):
+    shots = sorted(scene.shots, key=lambda q: q["t"])
+    actors = [a for a in scene.actors if isinstance(a, Actor)]
+    before = {}
+    for k in range(round(scene.start * 12), round(scene.end * 12)):
+        t = k / 12
+        shot = [q for q in shots if q["t"] <= t + 1e-6][-1]
+        now = {}
+        for a in actors:
+            if not seen(shot, a, t):
+                continue
+            b = now[a.name] = bones(a, t)
+            front = turn(b["yaw"]) @ np.array([0, 0, 1.0])
+            side = ("left", "right")
+            for i in (0, 1):
+                bow = (b["knees"][i] - (b["hips"][i] + b["feet"][i]) / 2) @ front
+                if bow < -0.02:
+                    say(a.name, f"{side[i]} knee bends backwards", t, -bow, shot)
+                if b["wish"][i] is not None:
+                    miss = np.linalg.norm(b["wish"][i] - b["hands"][i])
+                    if miss > 0.045:
+                        say(a.name, f"{side[i]} hand does not reach", t, miss, shot)
+                low = min(b["hips"][i][1] - 0.05, b["knees"][i][1], b["hands"][i][1]) - b["root"][1]
+                if low < 0:
+                    say(a.name, f"{side[i]} side in the floor", t, -low, shot)
+                # A hand in the head?
+                d = b["turned"].T @ (b["hands"][i] - b["head"]) / (b["size"] + 0.012)
+                if np.linalg.norm(d) < 0.92:
+                    say(a.name, f"{side[i]} hand in the head", t, 1 - np.linalg.norm(d), shot)
+                # Or in the chest?
+                v = b["neck"] - b["waist"]
+                u = np.clip((b["hands"][i] - b["waist"]) @ v / (v @ v), 0, 0.9)
+                d = np.linalg.norm(b["hands"][i] - b["waist"] - u * v)
+                if d < 0.09 * b["thick"]:
+                    say(a.name, f"{side[i]} hand in the chest", t, 0.09 * b["thick"] - d, shot)
+            old = before.get(a.name)
+            if old and old[1] is shot:
+                o = old[0]
+                for i in (0, 1):
+                    move = np.linalg.norm(b["hands"][i] - o["hands"][i])
+                    if move > 0.42:
+                        say(a.name, f"{side[i]} hand very fast", t, move, shot)
+                    f, g = b["feet"][i], o["feet"][i]
+                    if f[1] - b["ankle"] < 0.006 and g[1] - b["ankle"] < 0.006:
+                        slip = np.hypot(f[0] - g[0], f[2] - g[2])
+                        if slip > 0.012:
+                            say(a.name, f"{side[i]} foot slides", t, slip, shot)
+                move = np.linalg.norm(b["head"] - o["head"])
+                if move > 0.15:
+                    say(a.name, "head very fast", t, move, shot)
+                angle = np.degrees(np.arccos(np.clip((np.trace(b["turned"].T @ o["turned"]) - 1) / 2, -1, 1)))
+                if angle > 48:
+                    say(a.name, "head spins", t, angle, shot)
+            if not a.tracks.get("left_foot") and min(f[1] - b["ankle"] for f in b["feet"]) > b["root"][1] + 0.05:
+                say(a.name, "floats", t, min(f[1] - b["ankle"] for f in b["feet"]), shot)
+        names = list(now)
+        for i, m in enumerate(names):
+            for n in names[i + 1:]:
+                d = np.linalg.norm((now[m]["neck"] - now[n]["neck"])[[0, 2]])
+                if d < 0.24 and abs(now[m]["neck"][1] - now[n]["neck"][1]) < 0.5:
+                    say(m, f"inside {n}", t, 0.24 - d, shot)
+        before = {n: (b, shot) for n, b in now.items()}
+
+
+def main(*names):
+    bad = 0
+    for name, make in film.SCENES.items():
+        if names and name not in names:
+            continue
+        rows = {}
+
+        def say(who, what, t, much, shot):
+            r = rows.setdefault((who, what, shot["name"]), [t, t, 0, 0.0, 0.0])
+            r[1], r[2] = t, r[2] + 1
+            if much > r[3]:
+                r[3], r[4] = much, t
+        look(name, make(), say)
+        for (who, what, shot), (a, b, n, much, at) in rows.items():
+            print(f"{name:9}{shot:12}{who:10}{what:28}{a:7.2f} .. {b:7.2f}  {n:3} poses, most {much:.3f} at {at:.2f}", flush=True)
+        bad += len(rows)
+    print("nothing wrong" if not bad else f"{bad} findings")
+    return bad
+
+
+if __name__ == "__main__":
+    sys.exit(1 if main(*sys.argv[1:]) else 0)

@@ -297,8 +297,10 @@ def spyhole_():
     # He sits down, not quite of his own will.
     b.put(fall, (-0.95, 0, -0.62), 205)
     b.score(fall, 0, lean=-4, left=(0.52, 1.05, 0.15), right=(-0.52, 1.05, 0.15), lids=0.0, open=0.85, wide=0.3, smile=-0.4, see=(-0.72, 1.45, -1.6), brows=(1.0, -1))
-    b.score(fall + 0.02, 0.30, hip=0.10, lean=-24, over=0.1, left=(0.40, 0.06, -0.30), right=(-0.40, 0.06, -0.30), left_palm=(0, 1, 0), right_palm=(0, 1, 0))
-    b.seat += [(fall + 0.08, (0.12, 0.50, 0.15))]
+    b.score(fall + 0.02, 0.34, lean=-24, over=0.1, left=(0.32, 0.09, -0.30), right=(-0.32, 0.09, -0.30), left_palm=(0, 1, 0), right_palm=(0, 1, 0))
+    down = b.puppet.body.hip
+    b.also.append(lambda p, t: setattr(p, "hip", mix(down, 0.13, ((t - fall) / 0.33) ** 2)) if fall <= t < fall + 0.32 else None)
+    b.sit(fall + 0.33, 0.13, 0.50, 0.15)
     b.also.append(lambda p, t: self_kick(p, t, fall))
     b.score(fall + 0.55, 0.3, open=0.1).score(fall + 0.7, 0.4, lean=-8, see=(-1.3, 0.7, 0.6))
     b.also.append(tremble(fall + 0.3, s.end, 0.7))

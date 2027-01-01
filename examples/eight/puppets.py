@@ -168,9 +168,12 @@ class Puppet:
             base = neck.moved(0, b.neck + b.head[1] * 0.82, 0)
             d = unit(base.inside(p.see))
             y, x = math.degrees(math.atan2(d[0], d[2])), -math.degrees(math.asin(clamp(d[1], -1, 1)))
-            hy, hx = clamp(y * 0.68, -70, 70), clamp(x * 0.58, -30, 40)
+            # Nobody can look behind: on the way there the head comes back to
+            # the front, or it would jump from one shoulder to the other.
+            can = smooth(180 - abs(y), 0, 55)
+            hy, hx = clamp(y * 0.68, -70, 70) * can, clamp(x * 0.58, -30, 40) * can
             yaw, pitch = yaw + hy, pitch + hx
-            self.eye_way = (p.gaze[0] + clamp(y - yaw, -38, 38), p.gaze[1] + clamp(x - pitch, -28, 28))
+            self.eye_way = (p.gaze[0] + clamp(y - yaw, -38, 38) * can, p.gaze[1] + clamp(x - pitch, -28, 28) * can)
         return neck * Place((0, b.neck * 0.3, 0), turn(yaw, pitch, roll)) * Place((0, b.neck * 0.7 + b.head[1] * 0.82, 0.012))
 
     # ------------------------------------------------------------ face

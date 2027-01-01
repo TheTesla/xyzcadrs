@@ -501,7 +501,7 @@ def surprise_():
     m.walk(c + 1.3, g + 0.45, (0.86, -0.98), step=0.22, yaw=200)
     m.score(g - 0.2, 0.3, see=b, left=(0.20, 0.72, 0.20), right=(-0.20, 0.72, 0.20), left_way=(0.1, 0.8, 0.6), right_way=(-0.1, 0.8, 0.6), smile=1.0)
     m.score(E("m6", -0.25), 0.3, left=(0.13, 0.66, 0.26), right=(-0.13, 0.66, 0.26), left_way=(-0.4, 0.2, 1), right_way=(0.4, 0.2, 1))
-    b.score(g - 0.1, 0.4, see=m, lean=10, smile=0.6).score(M("m6", 0.35), 0.4, right=("world", 0.80, 1.10, -1.03), right_way=(0.25, -0.15, 1), right_palm=(0, 1, 0.2), right_fist=0.1,
+    b.score(g - 0.1, 0.4, see=m, lean=10, smile=0.6).score(M("m6", 0.35), 0.4, right=("world", 0.70, 0.93, -0.93), right_way=(0.55, -0.1, 0.8), right_palm=(-0.8, 0.2, 0.6), right_fist=0.1,
             left=("world", 1.05, 0.74, -0.96), left_way=(-0.5, -0.4, 0.6), left_palm=(0.9, 0.2, 0.3), left_fist=0.15, lids=0.4)
 
     def rise(pic, t, place):
@@ -552,6 +552,28 @@ def ring_way(l):
     return np.array([x + a * math.cos(k), 0, z + b * math.sin(k)])
 
 
+def train_hands(front, behind):
+    """In a train of dancers: how far somebody leans, and where on the
+    shoulders of the one in front the hands lie."""
+    f, b = front.body, behind.body
+    top = f.hip + f.waist + f.chest + 0.02
+    high = min(top, b.hip + b.waist + b.chest + 0.05)
+    # A child only gets to the back.
+    spot = np.array([min(f.shoulders, 0.19) * 0.9, high, -0.07]) if high > top - 0.1 else np.array([0.10, high, -0.155])
+    return clamp((b.hip + b.waist + b.chest - high) * 42, 0, 26), spot
+
+
+def train_gap(front, behind):
+    """The distance at which these hands still reach."""
+    lean, spot = train_hands(front, behind)
+    for gap in np.arange(0.52, 0.30, -0.01):
+        hands = [tuple(spot * (k, 1, 1) + (0, 0, gap + 0.07)) for k in (1, -1)]
+        behind.build(Picture(), Pose(left=hands[0], right=hands[1], lean=lean))
+        if all(np.linalg.norm(a[3] - h) < 0.01 for a, h in zip(behind.arms, hands)):
+            break
+    return gap
+
+
 def party_():
     s = Scene("party")
     s.sets["floor"] = lambda pic: party_room(pic, 1.0, 84, table=False, benches=False)
@@ -566,15 +588,18 @@ def party_():
     d, e = S("dance"), E("dance")
     dance = ("floor", "open")
     # The train: 120 beats a minute, a step on every beat.
-    speed, gap, lead = 0.60, 0.52, 1.9
+    speed, lead = 0.60, 1.9
     start = d - 1.0
-    train = []
+    train, back = [], 0.0
     line = [("broemmel", Broemmel), ("mia", Mia), ("emil", Emil), ("tom", Tom), ("paula", NEIGHBOURS["paula"]), ("fahrer", young), ("amara", NEIGHBOURS["amara"])]
     for i, (n, make) in enumerate(line):
-        l0 = lead - gap * i
+        # As close to the one in front as the arms are long.
+        who = make()
+        back += train_gap(train[-1].puppet, who) if train else 0.0
+        l0 = lead - back
         at = ring_way(l0)
         on = ring_way(l0 + 0.05) - at
-        v = s.actor(n, make(), at, math.degrees(math.atan2(on[0], on[2])), smile=0.9, lids=0.15, brows=(0.4, 0))
+        v = s.actor(n, who, at, math.degrees(math.atan2(on[0], on[2])), smile=0.9, lids=0.15, brows=(0.4, 0))
         v.place = dance
         if n == "fahrer":
             v.score(-1e9, 0, hood=0.0)
@@ -588,16 +613,14 @@ def party_():
     b.score(-1e8, 0, left=lambda t: np.array([0.27, 0.87 + 0.09 * math.sin(math.tau * t), 0.14 + 0.13 * math.cos(math.tau * t)]), left_way=(0, -0.1, 1), left_palm=(1, 0, 0), left_fist=0.9)
     b.hold(lambda pic, a, t: (props.red_cap(pic, a.puppet), props.paddle(pic, a.puppet, a.palm("right"))))
     for f, v in zip(train, train[1:]):
-        fb, vb = f.puppet.body, v.puppet.body
-        high = min(fb.hip + fb.waist + fb.chest + 0.02, vb.hip + vb.waist + vb.chest + 0.05)
+        lean, spot = train_hands(f.puppet, v.puppet)
 
-        def shoulder(side, f=f, high=high, w=min(fb.shoulders, 0.19) * 0.9):
+        def shoulder(side, f=f, spot=spot):
             def g(t):
                 at, yaw = f.stand(t)[:2]
-                return at + turn(yaw) @ np.array([side * w, high, -0.07])
+                return at + turn(yaw) @ (spot * (side, 1, 1))
             return g
-        v.score(-1e8, 0, see=f, left=("world", shoulder(1), 0, 0), right=("world", shoulder(-1), 0, 0), left_way=(0, -0.1, 1), right_way=(0, -0.1, 1), left_palm=(0, 1, 0), right_palm=(0, 1, 0), left_fist=0.25, right_fist=0.25,
-                lean=clamp((vb.hip + vb.waist + vb.chest - high) * 42, 0, 26))
+        v.score(-1e8, 0, see=f, left=("world", shoulder(1), 0, 0), right=("world", shoulder(-1), 0, 0), left_way=(0, -0.1, 1), right_way=(0, -0.1, 1), left_palm=(0, 1, 0), right_palm=(0, 1, 0), left_fist=0.25, right_fist=0.25, lean=lean)
     # Who does not dance claps.
     for n, at, yaw in (("ruth", (3.40, 0, 1.00), -105), ("mr_yildiz", (0.52, 0, 1.38), 128), ("mrs_yildiz", (0.36, 0, 0.96), 105), ("tran", (3.10, 0, 1.40), -125)):
         v = s.actor(n + "_", Ruth() if n == "ruth" else NEIGHBOURS[n](), at, yaw, smile=0.9, lids=0.2, see=b)
@@ -649,7 +672,7 @@ def party_():
     b3.score(E("t5", 0.15), 0.4, smile=0.6, lids=0.3, brows=(0.3, 0), see=(2.1, 0.9, -0.2))
     k = S("b46")
     b3.score(k - 0.1, 0.3, see=t3, lean=8, right=(-0.17, 0.94, 0.40), right_way=(0.1, 0.9, 0.5), right_palm=(0, 0, 1), right_fist=0.85, right_point=1, brows=(0.8, 0.2), lids=0.12, smile=0.2)
-    b3.score(M("b46", 0.45), 0.3, see=e3).score(M("b46", 0.85), 0.25, see=t3)
+    b3.score(M("b46", 0.40), 0.5, see=e3).score(M("b46", 0.80), 0.5, see=t3)
     t3.score(k + 0.3, 0.4, smile=0.0, lids=0.45, brows=(0.1, 0.5))
     e3.score(k + 0.4, 0.4, smile=0.0, lids=0.35, brows=(0.5, 0.2), head=(0, 0, 6))
     r3.score(S("r23", -0.1), 0.15, lean=9, brows=(0.0, 1.0), lids=0.12, smile=-0.4)
@@ -683,7 +706,7 @@ def party_():
 
     def more(pic, t, place):
         if place in dance:
-            l = lead - gap * len(line) + speed * (t - start) - 0.15
+            l = lead - back - 0.67 + speed * (t - start)
             p, h = ring_way(l), ring_way(l + 0.05)
             dog.build(pic, tuple(p + (0, 0.02 * abs(math.sin(math.tau * t * 2)), 0)), math.degrees(math.atan2(h[0] - p[0], h[2] - p[2])), (6 * math.sin(6 * t), 0, 0), 0.25 + 0.25 * math.sin(math.tau * t * 2))
             props.party_hat(pic, Place((1.69, 1.325, -1.03), turn(20, 6, -6)) if place == "floor" else Place((0, -5, 0)))

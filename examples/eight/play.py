@@ -8,12 +8,26 @@ from PIL import Image
 
 import maps
 import props
+import stage
 from kit import *
 from puppets import *
 from sets import *
 from stage import *
 
 NOTES = []                                  # what Mr Broemmel writes down, for the titles
+
+
+# On stage, time has a grid: twelve poses a second.
+def S(i, more=0.0):
+    return snap(stage.S(i, more))
+
+
+def E(i, more=0.0):
+    return snap(stage.E(i, more))
+
+
+def M(i, share, more=0.0):
+    return snap(stage.M(i, share, more))
 
 
 # ------------------------------------------------------------ light, looks
