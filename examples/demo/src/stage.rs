@@ -398,7 +398,9 @@ impl Scene for Stage {
         let d = if m >= 0.999 && m <= 1.001 || a == b {
             self.kind(b, q, tiny)
         } else {
-            self.kind(a, q, tiny).mix(self.kind(b, q, tiny), m) * 0.8
+            // All shapes are smaller than this ball. Without it, a change that
+            // swings past its end would find surfaces far away.
+            (self.kind(a, q, tiny).mix(self.kind(b, q, tiny), m) * 0.8).max(q.len() - 2.0)
         };
         let mut d = d * size;
         for (x, n) in [p.x, p.y, p.z].into_iter().zip(self.copies) {

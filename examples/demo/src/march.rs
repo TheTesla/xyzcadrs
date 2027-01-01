@@ -215,24 +215,31 @@ pub trait Scene: Sync + Send {
     /// Distance to the nearest surface, negative inside.
     fn dist(&self, p: V) -> F;
     fn surf(&self, p: V, n: V, view: V) -> Surf;
-    /// The same with everything that darkens corners.
-    fn bulk(&self, p: V) -> F {
+    /// The same where nothing further away than `limit` is of interest: the
+    /// answer may be `limit` then, and a scene of many parts has less to do.
+    fn within(&self, p: V, _limit: F) -> F {
         self.dist(p)
     }
-    /// Only what casts soft shadows.
-    fn veil(&self, p: V) -> F {
-        self.bulk(p)
+    /// The same with everything that darkens corners.
+    fn bulk(&self, p: V, limit: F) -> F {
+        self.within(p, limit)
     }
-    /// Follow the rays to the field: the way, and whether they hit it. A
-    /// scene may know a shortcut.
-    fn trek(&self, o: V, d: V, near: f32, far: F, pixel: f32, steps: usize) -> (F, M)
+    /// Only what casts soft shadows.
+    fn veil(&self, p: V, limit: F) -> F {
+        self.bulk(p, limit)
+    }
+    /// Follow the rays to the field: the way, and whether they hit it. At the
+    /// start something is not further than `limit`. A scene may know a
+    /// shortcut.
+    fn trek(&self, o: V, d: V, near: f32, far: F, limit: F, pixel: f32, steps: usize) -> (F, M)
     where
         Self: Sized,
     {
-        march(self, o, d, near.into(), far, pixel, steps)
+        march(self, o, d, near.into(), far, limit, pixel, steps)
     }
-    /// Let the rays hit triangles.
-    fn cast(&self, _o: V, _d: V, _near: f32, _on: M, _hit: &mut Hit) {}
+    /// Let the rays hit triangles. `moment` is the time of each ray, 0..1
+    /// from the beginning to the end of what this state stands for.
+    fn cast(&self, _o: V, _d: V, _near: f32, _on: M, _moment: F, _hit: &mut Hit) {}
     /// What the triangles are made of.
     fn skin(&self, _p: V, n: V, _view: V, _tag: F) -> Surf {
         Surf::new(n, [0.5; 3], 0.0, 0.5)
@@ -267,22 +274,27 @@ pub trait Scene: Sync + Send {
 
 /// Follow the rays; returns the way and whether they hit something.
 #[inline(always)]
-fn march<S: Scene>(s: &S, o: V, d: V, near: F, far: F, pixel: f32, steps: usize) -> (F, M) {
+fn march<S: Scene>(s: &S, o: V, d: V, near: F, far: F, limit: F, pixel: f32, steps: usize) -> (F, M) {
     let mut t = near;
     let mut hit = M::NONE;
     let mut on = t.lt(far);
     // Larger steps than allowed, undone if the spheres do not touch.
     let mut boost = F::from(1.35);
     let (mut last, mut step) = (F::from(0.0), F::from(0.0));
+    // From one step to the next the distance cannot grow more than the way.
+    let mut limit = on.pick(limit, 0.0);
     for _ in 0..steps {
-        let r = s.dist(o + d * t) * S::PACE;
+        let near = s.within(o + d * t, limit);
+        let r = near * S::PACE;
         let wrong = on & boost.gt(1.0) & (r.abs() + last).lt(step);
         let here = on & !wrong & r.lt(t * (0.4 * pixel) + 2e-5);
         hit = hit | here;
         on = on & !here;
         let back = last - step;
         let next = r * boost;
-        t += on.pick(wrong.pick(back, next), 0.0);
+        let way = wrong.pick(back, next);
+        t += on.pick(way, 0.0);
+        limit = (near.abs() + way.abs()) * 1.05 + 1e-3;
         step = wrong.pick(0.0, next);
         last = wrong.pick(0.0, r);
         boost = wrong.pick(1.0, boost);
@@ -298,7 +310,7 @@ fn march<S: Scene>(s: &S, o: V, d: V, near: F, far: F, pixel: f32, steps: usize)
 fn normal<S: Scene>(s: &S, p: V, h: F) -> V {
     let k = |x: f32, y: f32, z: f32| {
         let e = v(x, y, z);
-        e * s.dist(p + e * h)
+        e * s.within(p + e * h, h * 3.0 + 0.02)
     };
     (k(1.0, -1.0, -1.0) + k(-1.0, -1.0, 1.0) + k(-1.0, 1.0, -1.0) + k(1.0, 1.0, 1.0)).unit()
 }
@@ -312,7 +324,7 @@ fn open<S: Scene>(s: &S, p: V, n: V, taps: usize) -> F {
     for i in 1..=taps {
         let h = reach * (i as f32 / taps as f32).powf(1.6);
         let q = p + n * h;
-        let mut r = s.bulk(q);
+        let mut r = s.bulk(q, h.into());
         if let Some(z) = s.floor() {
             r = r.min(q.z - z);
         }
@@ -328,10 +340,14 @@ fn shadow<S: Scene>(s: &S, p: V, d: V, far: F, size: f32, steps: usize) -> F {
     let mut t = F::from(0.012);
     let mut lit = F::from(1.0);
     let k = 1.0 / size.max(1e-3);
+    let mut limit = F::from(0.05);
     for _ in 0..steps {
-        let r = s.veil(p + d * t) * S::PACE;
+        let near = s.veil(p + d * t, limit);
+        let r = near * S::PACE;
         lit = lit.min(r * k / t + 0.15);
-        t += r.clamp(0.008, 0.9);
+        let way = r.clamp(0.008, 0.9);
+        t += way;
+        limit = (near.abs() + way) * 1.05 + 1e-3;
         if !(t.lt(far) & lit.gt(0.0)).any() {
             break;
         }
@@ -363,7 +379,7 @@ fn lamps<S: Scene>(s: &S, p: V, n: V, to_eye: V, m: &Surf, f0: V, steps: usize) 
         }
         let nl = nl.sat();
         let seen = if l.shadow && steps > 0 {
-            shadow(s, p + n * 0.004, dir, far, l.size, steps)
+            shadow(s, p + n * 0.004, dir, lit.pick(far, 0.0), l.size, steps)
         } else {
             F::from(1.0)
         };
@@ -403,12 +419,13 @@ struct Meet {
 }
 
 #[inline(always)]
-fn meet<S: Scene>(s: &S, o: V, d: V, near: f32, far: F, pixel: f32, steps: usize) -> Meet {
+#[allow(clippy::too_many_arguments)]
+fn meet<S: Scene>(s: &S, o: V, d: V, moment: F, near: f32, far: F, limit: F, pixel: f32, steps: usize) -> Meet {
     let mut h = Hit::none(far);
     if S::TRIS {
-        s.cast(o, d, near, M::ALL, &mut h);
+        s.cast(o, d, near, M::ALL, moment, &mut h);
     }
-    let (mut t, mut hit) = s.trek(o, d, near, h.way, pixel, steps);
+    let (mut t, mut hit) = s.trek(o, d, near, h.way, limit, pixel, steps);
     let mut tri = h.on & !hit;
     t = tri.pick(h.way, t);
     if let Some(z) = s.floor() {
@@ -444,11 +461,11 @@ fn stuff<S: Scene>(s: &S, m: &Meet, p: V, d: V, h: F) -> Surf {
 
 /// Light along the rays and how far they go.
 #[inline(always)]
-fn trace<S: Scene>(s: &S, o: V, d: V, pixel: f32) -> (V, F) {
-    let m = meet(s, o, d, 0.01, S::FAR.into(), pixel, S::STEPS);
+fn trace<S: Scene>(s: &S, o: V, d: V, moment: F, pixel: f32) -> (V, F) {
+    let m = meet(s, o, d, moment, 0.01, S::FAR.into(), 1e6.into(), pixel, S::STEPS);
     let mut color = s.backdrop(d);
     if m.hit.any() {
-        let lit = surface(s, o, d, &m, pixel);
+        let lit = surface(s, o, d, moment, &m, pixel);
         color = m.hit.pick3(lit, color);
     }
     let (clear, own) = s.air(m.t);
@@ -457,7 +474,7 @@ fn trace<S: Scene>(s: &S, o: V, d: V, pixel: f32) -> (V, F) {
 }
 
 #[inline(always)]
-fn surface<S: Scene>(s: &S, o: V, d: V, at: &Meet, pixel: f32) -> V {
+fn surface<S: Scene>(s: &S, o: V, d: V, moment: F, at: &Meet, pixel: f32) -> V {
     let p = o + d * at.t;
     let h = (at.t * (pixel * 0.7)).max(1e-4);
     let m = stuff(s, at, p, d, h);
@@ -476,7 +493,7 @@ fn surface<S: Scene>(s: &S, o: V, d: V, at: &Meet, pixel: f32) -> V {
     if S::MIRRORS && worth.any() {
         let from = p + n * (h * 3.0 + 1e-3);
         let far = worth.pick(S::FAR * 0.6, 0.0);
-        let to = meet(s, from, r, 0.004, far, pixel * 3.0, 56);
+        let to = meet(s, from, r, moment, 0.004, far, h * 3.0 + 0.02, pixel * 3.0, 56);
         let hit = worth & to.hit;
         if hit.any() {
             let q = from + r * to.t;
@@ -510,6 +527,8 @@ pub struct Quality {
     pub height: usize,
     /// Samples per pixel at most; calm places get by with a quarter.
     pub samples: usize,
+    /// Places are calm if the error of their brightness is below this.
+    pub error: f32,
 }
 
 fn halton(mut i: usize, base: usize) -> f32 {
@@ -531,10 +550,6 @@ pub fn draw<S: Scene>(states: &[S], cams: &[Cam], q: Quality, seed: u32) -> Film
     let rigs: Vec<Rig> = cams.iter().map(Rig::new).collect();
     let n = q.samples.max(1);
     let few = (n / 4).max(4).min(n);
-    // Neighbouring samples in the order are far apart in time.
-    let order: Vec<usize> = (0..n)
-        .map(|i| (halton(i, 2) * states.len() as f32) as usize % states.len())
-        .collect();
     let col: [f32; 16] = std::array::from_fn(|i| (i % 4) as f32);
     let row: [f32; 16] = std::array::from_fn(|i| (i / 4) as f32);
     let lines: Vec<Vec<([f32; 3], f32)>> = (0..bh)
@@ -545,12 +560,15 @@ pub fn draw<S: Scene>(states: &[S], cams: &[Cam], q: Quality, seed: u32) -> Film
                 let px = F::load(&col) + (bx * 4) as f32;
                 let py = F::load(&row) + (by * 4) as f32;
                 let spin = crate::simd::hash(px, py, (seed as f32).into());
+                // Neighbouring samples are far apart in time, and every block
+                // looks at other moments, or fast things would be seen n times.
+                let late = crate::simd::hash((bx as f32).into(), (by as f32).into(), (seed as f32 + 0.5).into()).store()[0];
                 let mut sum = V::from(MATT);
                 let mut blur = F::from(0.0);
-                let (mut low, mut high) = (F::from(9.0), F::from(0.0));
+                let (mut mean, mut square) = (F::from(0.0), F::from(0.0));
                 let mut done = 0;
                 for i in 0..n {
-                    let k = order[i];
+                    let k = ((halton(i, 2) + late).fract() * states.len() as f32) as usize % states.len();
                     let rig = &rigs[k];
                     let x = px + halton(i + 1, 2) - 0.5 * w as f32;
                     let y = 0.5 * h as f32 - py - halton(i + 1, 3);
@@ -563,22 +581,27 @@ pub fn draw<S: Scene>(states: &[S], cams: &[Cam], q: Quality, seed: u32) -> Film
                     };
                     let moment = (spin + i as f32 * 0.754_877_7).fract();
                     let (o, d) = rig.rays(&rigs[k + 1], moment, x, y, lens);
-                    let (c, t) = trace(&states[k], o, d, rig.pixel);
+                    let (c, t) = trace(&states[k], o, d, moment, rig.pixel);
                     // Single sparks would flicker.
                     let peak = c.max_part().max(1e-6);
                     let c = c * (peak.min(40.0) / peak);
                     sum += c;
-                    let tone = c.max_part();
+                    // Roughly as bright as it will look.
+                    let tone = c.max_part().max(0.0);
                     let tone = tone / (tone + 0.6);
-                    low = low.min(tone);
-                    high = high.max(tone);
+                    mean += tone.sqrt();
+                    square += tone;
                     if rig.lens > 0.0 {
                         let out = (1.0 - rig.focus / t.max(1e-3)).abs();
                         blur += out * (rig.lens / (rig.focus * rig.pixel));
                     }
                     done = i + 1;
-                    if done == few && !(high - low).gt(0.012).any() {
-                        break;
+                    if done >= few && done % 4 == 0 && done < n {
+                        let k = 1.0 / done as f32;
+                        let spread = square * k - (mean * k).sq();
+                        if !spread.gt(q.error * q.error * done as f32).any() {
+                            break;
+                        }
                     }
                 }
                 let k = 1.0 / done as f32;

@@ -25,7 +25,7 @@ pub struct Develop {
     /// Color fringes towards the corners, in pixels at 1080 lines.
     pub fringe: f32,
     pub grain: f32,
-    /// Added at the end, 1 = white.
+    /// A flash light: first white, then too bright for a moment.
     pub flash: f32,
     /// 1 = black.
     pub fade: f32,
@@ -247,14 +247,14 @@ impl Film {
                         c[k] += b[k] * d.streak * tint[k];
                     }
                 }
-                let dim = (1.0 - d.vignette * r2).max(0.0).powi(2) * d.exposure;
-                let t = agx(c.map(|v| v * dim), d.saturation);
+                let dim = (1.0 - d.vignette * r2).max(0.0).powi(2) * d.exposure * (1.0 + 9.0 * d.flash * d.flash);
+                let veil = 3.0 * d.flash.powi(4);
+                let t = agx(c.map(|v| v * dim + veil), d.saturation);
                 let id = (y * w + x) as u32;
                 for k in 0..3 {
                     let g = noise(id.wrapping_mul(3).wrapping_add(k as u32 * 77 + seed * 7919));
                     let g2 = noise(id.wrapping_add(seed.wrapping_mul(0x9e37_79b9)));
-                    let mut v = t[k] * (1.0 - d.flash) + d.flash;
-                    v *= 1.0 - d.fade;
+                    let mut v = t[k] * (1.0 - d.fade);
                     // Grain is strongest in the middle tones.
                     v += (g2 - 0.5) * d.grain * (4.0 * v * (1.0 - v)).sqrt().max(0.15);
                     v = v * 255.0 + (g - 0.5);

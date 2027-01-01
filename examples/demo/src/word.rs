@@ -6,7 +6,7 @@ use crate::foil::{word, Foil, THICK};
 use crate::march::{add, cross, mix3, mul, unit, Cam, Lamp, Scene, Surf, P3};
 use crate::mesh::{Hit, Mesh};
 use crate::shapes::cube;
-use crate::simd::{hash, turn, v, F, M, V};
+use crate::simd::{hash, turn16, v, F, M, V};
 use crate::stage::{softbox, BLUE, GREEN, RED};
 
 pub const START: f64 = 128.0;
@@ -16,9 +16,9 @@ pub const FULL: f64 = 136.0;
 pub const LAST: f64 = 160.0;
 /// The last letter gets a leak, flies off, and is gone.
 pub const LEAK: f64 = 163.5;
-pub const GONE: f64 = 166.6;
+pub const GONE: f64 = 167.3;
 /// Nothing but the end title.
-pub const BLACK: f64 = 167.5;
+pub const BLACK: f64 = 167.75;
 
 const SILVER: P3 = [0.90, 0.92, 0.96];
 /// What else for a library in this language.
@@ -44,35 +44,75 @@ const CELL: f32 = 0.62;
 const ROOF: f32 = 6.2;
 const RING: (P3, f32) = ([0.0, 7.5, 3.1], 4.3);
 
-struct Letter {
-    /// None: at rest.
-    now: Option<Mesh>,
-    foil: &'static Foil,
+/// Place and stretch of a letter.
+#[derive(Clone, Copy)]
+struct Pose {
     place: P3,
     /// Turn around the vertical axis and lean to the side, as (sin, cos).
     yaw: (f32, f32),
     lean: (f32, f32),
     size: P3,
-    tag: f32,
-    /// How round the strokes are, 1 = full of air.
-    fat: f32,
 }
 
-impl Letter {
+/// The same for 16 rays, each at its own moment.
+struct Poses {
+    place: V,
+    yaw: (F, F),
+    lean: (F, F),
+    shrink: V,
+}
+
+impl Pose {
+    #[inline(always)]
+    fn to(&self, next: &Pose, k: F) -> Poses {
+        let one = |a: f32, b: f32| F::from(a) + k * (b - a);
+        let two = |a: (f32, f32), b: (f32, f32)| (one(a.0, b.0), one(a.1, b.1));
+        let three = |a: P3, b: P3| v(one(a[0], b[0]), one(a[1], b[1]), one(a[2], b[2]));
+        Poses {
+            place: three(self.place, next.place),
+            yaw: two(self.yaw, next.yaw),
+            lean: two(self.lean, next.lean),
+            shrink: three(self.size.map(|x| 1.0 / x), next.size.map(|x| 1.0 / x)),
+        }
+    }
+}
+
+impl Poses {
     #[inline(always)]
     fn inward(&self, d: V) -> V {
-        let (x, y) = turn(d.x, d.y, self.yaw);
-        let (x, z) = turn(x, d.z, self.lean);
-        v(x * (1.0 / self.size[0]), y * (1.0 / self.size[1]), z * (1.0 / self.size[2]))
+        let (x, y) = turn16(d.x, d.y, self.yaw);
+        let (x, z) = turn16(x, d.z, self.lean);
+        v(x * self.shrink.x, y * self.shrink.y, z * self.shrink.z)
     }
     /// Normals, back to the world.
     #[inline(always)]
     fn outward(&self, n: V) -> V {
-        let n = v(n.x * (1.0 / self.size[0]), n.y * (1.0 / self.size[1]), n.z * (1.0 / self.size[2]));
-        let (x, z) = turn(n.x, n.z, (-self.lean.0, self.lean.1));
-        let (x, y) = turn(x, n.y, (-self.yaw.0, self.yaw.1));
+        let n = v(n.x * self.shrink.x, n.y * self.shrink.y, n.z * self.shrink.z);
+        let (x, z) = turn16(n.x, n.z, (-self.lean.0, self.lean.1));
+        let (x, y) = turn16(x, n.y, (-self.yaw.0, self.yaw.1));
         v(x, y, z)
     }
+}
+
+/// What a letter does at a beat.
+struct Act {
+    pose: Pose,
+    /// Seconds since it began to fill, None: at rest.
+    age: Option<f32>,
+    /// How round the strokes are, 1 = full of air.
+    fat: f32,
+}
+
+struct Letter {
+    /// None: at rest.
+    now: Option<Mesh>,
+    foil: &'static Foil,
+    /// In the middle, at the beginning and at the end of the exposure.
+    pose: Pose,
+    from: Pose,
+    to: Pose,
+    tag: f32,
+    fat: f32,
 }
 
 /// A spotlight from the back of the stage.
@@ -121,114 +161,128 @@ fn jump(u: f32, high: f32) -> (f32, f32) {
     (z, 1.0 + 0.10 * fast * (if u < 0.86 { 1.0 } else { 0.0 }) - 0.20 * crouch.max(-0.3))
 }
 
+/// The dance of the letters.
+fn act(i: usize, t: f64, (x, k): (f32, f32)) -> Option<Act> {
+    let born = START + i as f64;
+    let age = seconds(t - born) as f32;
+    let mut place = [x, 0.0, 0.0];
+    let (mut yaw, mut lean) = (0.0, 0.0);
+    let mut tall = 1.0;
+    let mut time = None;
+    let mut fat = 1.0;
+    if t < born - 0.55 || i == 0 && t < born {
+        return None;
+    } else if t < born {
+        // An empty bag falls from above, turning.
+        let s = ((born - t) / 0.55) as f32;
+        place[2] = 5.5 * (1.0 - (1.0 - s).powi(2));
+        yaw = 5.0 * s * s;
+        time = Some(0.0);
+        fat = 0.05;
+    } else if age < 1.6 {
+        time = Some(age);
+        fat = (0.05 + age / 0.45).min(1.0);
+        // The foil gets round faster than it can land.
+        place[2] = 0.34 * (4.0 * (age / 0.42) * (1.0 - age / 0.42)).max(0.0);
+        tall = 1.0 + 0.16 * (-5.0 * age).exp() * (17.0 * age).sin();
+        lean = 0.09 * (-3.2 * age).exp() * (12.0 * age + i as f32).sin();
+    }
+    let beat = t.floor();
+    let part = (t - beat) as f32;
+    let n = beat as i64;
+    if (FULL..144.0).contains(&t) {
+        // Left, right: every other letter.
+        if (n + i as i64) % 2 == 0 {
+            let (z, s) = jump(part, 0.62);
+            (place[2], tall) = (z, s);
+            lean = 0.16 * (part * 3.3).sin() * (1.0 - part) * if n % 4 < 2 { 1.0 } else { -1.0 };
+        } else {
+            tall = 1.0 - 0.13 * (-6.0 * part).exp() * (15.0 * part).cos();
+        }
+    } else if (144.0..152.0).contains(&t) {
+        // A wave runs through the word, each letter turns once.
+        let s = (t - 144.0 - i as f64 * 0.25).rem_euclid(4.0) as f32;
+        let s = if t - 144.0 < i as f64 * 0.25 { 9.0 } else { s / 1.7 };
+        if s < 1.0 {
+            let (z, a) = jump(s, 1.25);
+            (place[2], tall) = (z, a);
+            yaw = std::f32::consts::TAU * ease((s / 0.86).min(1.0));
+        } else {
+            tall = 1.0 - 0.09 * (-6.0 * part).exp() * (15.0 * part).cos();
+        }
+    } else if (152.0..LAST).contains(&t) {
+        let high = if n % 4 == 3 { 1.35 } else { 0.75 };
+        let (z, a) = jump(part, high);
+        (place[2], tall) = (z, a);
+        lean = 0.13 * (part * 3.3).sin() * (1.0 - part) * if (n + i as i64) % 2 == 0 { 1.0 } else { -1.0 };
+        if n % 4 == 3 {
+            yaw = std::f32::consts::TAU * ease((part / 0.86).min(1.0));
+        }
+    } else if t >= LAST {
+        let s = seconds(t - LAST) as f32;
+        tall = 1.0 - 0.20 * (-4.0 * s).exp() * (13.0 * s).cos();
+        lean = 0.035 * (-1.2 * s).exp() * (5.0 * s + i as f32).sin();
+    }
+    let mut size = [k / tall.sqrt(), k / tall.sqrt(), k * tall];
+    if i == 7 && t >= LEAK {
+        if t >= GONE {
+            return None;
+        }
+        let s = (t - LEAK) as f32;
+        let trouble = ramp(t, LEAK, LEAK + 0.7);
+        if t < LEAK + 0.7 {
+            // It trembles, something is wrong here.
+            lean += 0.10 * trouble * (s * 41.0).sin();
+            yaw += 0.12 * trouble * (s * 33.0).sin();
+            place[2] += 0.05 * trouble * (s * 27.0).sin().abs();
+            size = size.map(|x| x * (1.0 + 0.05 * trouble));
+        } else {
+            let a = s - 0.7;
+            // Up, round and round like a pinwheel, past the eye and away.
+            let soft = |x: f32| ease(x.clamp(0.0, 1.0));
+            let w = 3.3 * a + 0.30 * (6.0 * a).sin();
+            let (r, end) = (0.95 * soft(a / 0.7), (a - 2.15).max(0.0));
+            yaw = 0.50 * (1.7 * w).sin();
+            lean = 1.4 * w;
+            let half = 0.5 * TALL;
+            let middle = [
+                x - 1.55 * a + r * 1.3 * (w.cos() - 1.0) + 3.4 * end * end,
+                -0.75 * a - 0.22 * a * a - 3.4 * end * end,
+                half + 2.0 * soft(a / 1.3) + r * w.sin() + 0.5 * end * end,
+            ];
+            // It turns around its middle and not around its foot.
+            place = add(middle, [
+                half * lean.sin() * yaw.cos(),
+                half * lean.sin() * yaw.sin(),
+                -half * lean.cos(),
+            ]);
+            let left = 1.0 - ramp(t, LEAK + 0.5, GONE - 0.2);
+            time = Some(0.62 * left + 0.05);
+            fat = 0.4 + 0.6 * left;
+        }
+    }
+    Some(Act { pose: Pose { place, yaw: yaw.sin_cos(), lean: lean.sin_cos(), size }, age: time, fat })
+}
+
 impl Word {
-    pub fn at(t: f64) -> Word {
+    /// The stage at a beat; it stands for a time of this width.
+    pub fn at(t: f64, wide: f64) -> Word {
         let w = word();
         let row = row();
         let u = (t - START) as f32;
         let sec = seconds(t - START) as f32;
         let letters = (0..8)
             .filter_map(|i| {
-                let born = START + i as f64;
-                let (x, k) = row[i];
-                let age = seconds(t - born) as f32;
-                let mut place = [x, 0.0, 0.0];
-                let (mut yaw, mut lean) = (0.0, 0.0);
-                let mut tall = 1.0;
-                let mut now = None;
-                let mut fat = 1.0;
-                if t < born - 0.55 || i == 0 && t < born {
-                    return None;
-                } else if t < born {
-                    // An empty bag falls from above, turning.
-                    let s = ((born - t) / 0.55) as f32;
-                    place[2] = 5.5 * (1.0 - (1.0 - s).powi(2));
-                    yaw = 5.0 * s * s;
-                    now = w[i].at(0.0);
-                    fat = 0.05;
-                } else if age < 1.6 {
-                    now = w[i].at(age);
-                    fat = (0.05 + age / 0.45).min(1.0);
-                    // The foil gets round faster than it can land.
-                    place[2] = 0.34 * (4.0 * (age / 0.42) * (1.0 - age / 0.42)).max(0.0);
-                    tall = 1.0 + 0.16 * (-5.0 * age).exp() * (17.0 * age).sin();
-                    lean = 0.09 * (-3.2 * age).exp() * (12.0 * age + i as f32).sin();
-                }
-                let beat = t.floor();
-                let part = (t - beat) as f32;
-                let n = beat as i64;
-                if (FULL..144.0).contains(&t) {
-                    // Left, right: every other letter.
-                    if (n + i as i64) % 2 == 0 {
-                        let (z, s) = jump(part, 0.62);
-                        (place[2], tall) = (z, s);
-                        lean = 0.16 * (part * 3.3).sin() * (1.0 - part) * if n % 4 < 2 { 1.0 } else { -1.0 };
-                    } else {
-                        tall = 1.0 - 0.13 * (-6.0 * part).exp() * (15.0 * part).cos();
-                    }
-                } else if (144.0..152.0).contains(&t) {
-                    // A wave runs through the word, each letter turns once.
-                    let s = (t - 144.0 - i as f64 * 0.25).rem_euclid(4.0) as f32;
-                    let s = if t - 144.0 < i as f64 * 0.25 { 9.0 } else { s / 1.7 };
-                    if s < 1.0 {
-                        let (z, a) = jump(s, 1.25);
-                        (place[2], tall) = (z, a);
-                        yaw = std::f32::consts::TAU * ease((s / 0.86).min(1.0));
-                    } else {
-                        tall = 1.0 - 0.09 * (-6.0 * part).exp() * (15.0 * part).cos();
-                    }
-                } else if (152.0..LAST).contains(&t) {
-                    let high = if n % 4 == 3 { 1.35 } else { 0.75 };
-                    let (z, a) = jump(part, high);
-                    (place[2], tall) = (z, a);
-                    lean = 0.13 * (part * 3.3).sin() * (1.0 - part) * if (n + i as i64) % 2 == 0 { 1.0 } else { -1.0 };
-                    if n % 4 == 3 {
-                        yaw = std::f32::consts::TAU * ease((part / 0.86).min(1.0));
-                    }
-                } else if t >= LAST {
-                    let s = seconds(t - LAST) as f32;
-                    tall = 1.0 - 0.20 * (-4.0 * s).exp() * (13.0 * s).cos();
-                    lean = 0.035 * (-1.2 * s).exp() * (5.0 * s + i as f32).sin();
-                }
-                let mut size = [k / tall.sqrt(), k / tall.sqrt(), k * tall];
-                if i == 7 && t >= LEAK {
-                    if t >= GONE {
-                        return None;
-                    }
-                    let s = (t - LEAK) as f32;
-                    let trouble = ramp(t, LEAK, LEAK + 0.7);
-                    if t < LEAK + 0.7 {
-                        // It trembles, something is wrong here.
-                        lean += 0.10 * trouble * (s * 41.0).sin();
-                        yaw += 0.12 * trouble * (s * 33.0).sin();
-                        place[2] += 0.05 * trouble * (s * 27.0).sin().abs();
-                        size = size.map(|x| x * (1.0 + 0.05 * trouble));
-                    } else {
-                        let a = s - 0.7;
-                        // Round and round, past the eye and away.
-                        let r = 0.55 + 0.85 * a;
-                        let w = 5.4 * a + 0.35 * (9.0 * a).sin();
-                        place = [
-                            x + r * (w.cos() - 1.0) * 0.9 - 1.5 * a + 0.2 * a * a,
-                            -1.25 * a * a,
-                            0.9 * a + r * w.sin() * 0.75 + 0.5 * a * a,
-                        ];
-                        yaw = 2.2 * w;
-                        lean = 1.3 * w;
-                        let left = 1.0 - ramp(t, LEAK + 0.5, GONE);
-                        now = word()[i].at(0.62 * left + 0.05);
-                        fat = 0.4 + 0.6 * left;
-                    }
-                }
+                let a = act(i, t, row[i])?;
+                let near = |t: f64| act(i, t, row[i]).map_or(a.pose, |b| b.pose);
                 Some(Letter {
-                    now,
+                    now: a.age.and_then(|s| w[i].at(s)),
                     foil: &w[i],
-                    place,
-                    yaw: yaw.sin_cos(),
-                    lean: lean.sin_cos(),
-                    size,
+                    pose: a.pose,
+                    from: near(t - 0.5 * wide),
+                    to: near(t + 0.5 * wide),
                     tag: i as f32,
-                    fat,
+                    fat: a.fat,
                 })
             })
             .collect();
@@ -447,7 +501,7 @@ impl Scene for Word {
     }
 
     #[inline(always)]
-    fn trek(&self, o: V, d: V, near: f32, far: F, _pixel: f32, _steps: usize) -> (F, M) {
+    fn trek(&self, o: V, d: V, near: f32, far: F, _limit: F, _pixel: f32, _steps: usize) -> (F, M) {
         // From column to column.
         let flip = |x: F| x.lt(0.0).pick(-1.0, 1.0);
         let solid = |x: F| x.abs().lt(1e-6).pick(1e-6, x);
@@ -494,17 +548,18 @@ impl Scene for Word {
     }
 
     #[inline(always)]
-    fn bulk(&self, p: V) -> F {
-        self.floor_dist(p).min(self.veil(p))
+    fn bulk(&self, p: V, limit: F) -> F {
+        self.floor_dist(p).min(self.veil(p, limit))
     }
 
     #[inline(always)]
-    fn veil(&self, p: V) -> F {
+    fn veil(&self, p: V, _limit: F) -> F {
         let mut d = F::from(3.0);
         for l in &self.letters {
-            let k = l.size[0];
+            let k = l.pose.size[0];
             let half = 0.5 * l.foil.width * k + 0.1;
-            let (x, y, z) = (p.x - l.place[0], p.y - l.place[1], p.z - l.place[2]);
+            let at = l.pose.place;
+            let (x, y, z) = (p.x - at[0], p.y - at[1], p.z - at[2]);
             // A ball around the letter comes first.
             let ball = (x * x + y * y + (z - 0.7).sq()).sqrt() - (half + 0.35);
             let near = ball.max(0.0) + 0.02;
@@ -512,7 +567,7 @@ impl Scene for Word {
                 d = d.min(near.max(0.05));
                 continue;
             }
-            let q = l.inward(v(x, y, z));
+            let q = l.pose.to(&l.pose, 0.0.into()).inward(v(x, y, z));
             let mut r2 = F::from(1e6);
             for b in &l.foil.bones {
                 let (dx, dz) = (b[2] - b[0], b[3] - b[1]);
@@ -527,15 +582,16 @@ impl Scene for Word {
     }
 
     #[inline(always)]
-    fn cast(&self, o: V, d: V, near: f32, on: M, hit: &mut Hit) {
+    fn cast(&self, o: V, d: V, near: f32, on: M, moment: F, hit: &mut Hit) {
         for l in &self.letters {
-            let (ol, dl) = (l.inward(o - V::from(l.place)), l.inward(d));
+            let pose = l.from.to(&l.to, moment);
+            let (ol, dl) = (pose.inward(o - pose.place), pose.inward(d));
             let mut h = Hit::none(hit.way);
             let mesh = l.now.as_ref().unwrap_or(&l.foil.rest);
             mesh.cast(ol, dl, near, on, &mut h);
             if h.on.any() {
                 hit.way = h.on.pick(h.way, hit.way);
-                hit.normal = h.on.pick3(l.outward(h.normal), hit.normal);
+                hit.normal = h.on.pick3(pose.outward(h.normal), hit.normal);
                 hit.tag = h.on.pick(l.tag, hit.tag);
                 hit.on = hit.on | h.on;
             }

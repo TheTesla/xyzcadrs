@@ -29,7 +29,8 @@ fn main() {
         .unwrap_or((960, 540));
     let samples = arg("spp").map_or(4, |s| s.parse().unwrap());
     let fps: f64 = arg("fps").map_or(60.0, |s| s.parse().unwrap());
-    let q = Quality { width: w, height: h, samples };
+    let error = arg("error").map_or(0.012, |s| s.parse().unwrap());
+    let q = Quality { width: w, height: h, samples, error };
     march::LINES.store(h, std::sync::atomic::Ordering::Relaxed);
     match args[0].as_str() {
         // demo sheet out.png beat beat ...
@@ -105,13 +106,13 @@ fn picture(b: f64, q: Quality, fps: f64, seed: u32) -> Vec<u8> {
     }
     let open = beat::beat(0.5 / fps);
     let mut film = if b < 64.0 {
-        show(b, open, q, seed, stage::Stage::at)
+        show(b, open, 64, q, seed, |t, _| stage::Stage::at(t))
     } else if b < 96.0 {
-        show(b, open, q, seed, flight::Flight::at)
+        show(b, open, 64, q, seed, |t, _| flight::Flight::at(t))
     } else if b < word::START {
-        show(b, open, q, seed, watch::Watch::at)
+        show(b, open, 64, q, seed, |t, _| watch::Watch::at(t))
     } else {
-        show(b, open, q, seed, word::Word::at)
+        show(b, open, 8, q, seed, word::Word::at)
     };
     film.settle(q.samples);
     film.develop(&look, seed)
@@ -151,12 +152,12 @@ fn look(t: f64) -> Develop {
 fn show<S: march::Scene>(
     start: f64,
     open: f64,
+    n: usize,
     q: Quality,
     seed: u32,
-    at: impl Fn(f64) -> S + Sync,
+    at: impl Fn(f64, f64) -> S + Sync,
 ) -> film::Film {
-    let n = q.samples.min(8);
-    let moment = |i: f64| at(start + open * i / n as f64);
+    let moment = |i: f64| at(start + open * i / n as f64, open / n as f64);
     let states: Vec<S> = (0..n).into_par_iter().map(|i| moment(i as f64 + 0.5)).collect();
     let cams: Vec<_> = (0..=n).map(|i| moment(i as f64).cam()).collect();
     draw(&states, &cams, q, seed)

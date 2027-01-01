@@ -249,8 +249,8 @@ impl Watch {
 
     /// Distance and, with `ID`, what is there.
     #[inline(always)]
-    fn parts<const ID: bool>(&self, p: V) -> (F, F) {
-        let mut best = F::from(1e3);
+    fn parts<const ID: bool>(&self, p: V, limit: F) -> (F, F) {
+        let mut best = limit;
         let mut id = F::from(0.0);
         macro_rules! put {
             ($d:expr, $k:expr) => {{
@@ -262,23 +262,27 @@ impl Watch {
             }};
         }
         let l = &self.lift;
+        // Squares of distances: most parts need no root.
         let flat = |c: P2| {
             let (x, y) = (p.x - c[0], p.y - c[1]);
-            (x, y, (x * x + y * y).sqrt())
+            (x, y, x * x + y * y)
         };
-        /// Only compute a part where a ray is close to its surroundings.
+        /// Only compute a part where a ray is close to its surroundings, a
+        /// cylinder; `$r` is the distance from its axis.
         macro_rules! near {
-            ($r:expr, $radius:expr, $z:expr, $half:expr, $body:block) => {
-                let far = ($r - $radius).max($z.abs() - $half);
-                if far.lt(best).any() {
-                    // Where it is far, its surroundings are good enough.
+            ($r2:expr => $r:ident, $radius:expr, $z:expr, $half:expr, $body:block) => {
+                let reach = best + $radius;
+                let close = $r2.lt(reach * reach) & reach.gt(0.0) & ($z.abs() - $half).lt(best);
+                if close.any() {
+                    let $r = $r2.sqrt();
                     $body
                 }
             };
         }
 
         // ---- plate and ring of the case
-        let (_, _, r) = flat([0.0, 0.0]);
+        let (_, _, r2) = flat([0.0, 0.0]);
+        let r = r2.sqrt();
         let z = p.z + 0.5;
         put!(sink(r - 10.0, 0.5, z, 0.08), 1);
         let ring = sink((r - 10.85).abs() - 0.75, 1.55, p.z - 0.35, 0.28);
@@ -287,7 +291,7 @@ impl Watch {
         // ---- barrel
         let zb = p.z - l.barrel;
         let (x, y, rb) = flat(BARREL.at);
-        near!(rb, 4.9, zb - 0.7, 0.6, {
+        near!(rb => rb, 4.9, zb - 0.7, 0.6, {
             let a = y.atan2(x) - self.barrel;
             let gear = toothed(rb, a, &BARREL, 0.0);
             put!(sink(gear, 0.11, zb - 0.38, 0.03), 3);
@@ -302,7 +306,7 @@ impl Watch {
         ] {
             let (x, y, r) = flat(w.at);
             let z = p.z - lift - 0.5 * (w.z.0 + w.z.1);
-            near!(r, w.radius() + 0.15, z, 0.35, {
+            near!(r => r, w.radius() + 0.15, z, 0.35, {
                 let a = y.atan2(x) - angle;
                 put!(sink(toothed(r, a, w, 0.30), 0.5 * (w.z.1 - w.z.0), z, 0.03), 3);
             });
@@ -317,7 +321,7 @@ impl Watch {
             ][i];
             let z = p.z - lift - 0.5 * (zs.0 + zs.1);
             let radius = teeth * module * 0.5;
-            near!(r, radius + 0.15, z, 1.9, {
+            near!(r => r, radius + 0.15, z, 1.9, {
                 let a = y.atan2(x) - angle + std::f32::consts::PI / teeth;
                 let u = a.wrap(F::TAU / teeth) * r;
                 let leaf = ((u.abs() - (module * 0.62 - (r - radius) * 0.30)) * 0.9).max(r - (radius + module * 0.9));
@@ -331,22 +335,23 @@ impl Watch {
         // ---- escapement
         let (x, y, r) = flat(ESCAPE);
         let z = p.z - l.escape - 0.5 * (ESCAPE_Z.0 + ESCAPE_Z.1);
-        near!(r, 1.75, z, 0.3, {
-            let a = y.atan2(x) - self.escape + (r - 1.0) * 0.34;
+        near!(r => r, 1.75, z, 0.3, {
+            let angle = y.atan2(x) - self.escape;
+            let a = angle + (r - 1.0) * 0.34;
             let u = a.wrap(F::TAU / 15.0) * r;
             let foot = (r - 1.12).max(0.0);
             let tooth = ((u.abs() - (0.135 - foot * 0.17)) * 0.85).max(r - 1.52).max(1.0 - r);
             // The club at the tip of the tooth.
             let club = ((u - 0.05).abs() - 0.105).max((r - 1.45).abs() - 0.075);
-            let b = (y.atan2(x) - self.escape).wrap(F::TAU / 4.0) * r;
+            let b = angle.wrap(F::TAU / 4.0) * r;
             let arm = (b.abs() - 0.085).max(r - 1.05);
             let ring = (r - 1.02).abs() - 0.11;
             let d = tooth.min(club).min(arm).min(ring).min(r - 0.26);
             put!(sink(d, 0.09, z, 0.02), 4);
         });
-        let (x, y, r) = flat(PALLET);
+        let (x, y, _r2) = flat(PALLET);
         let z = p.z - l.pallet - 1.21;
-        near!(r, 2.9, z, 0.3, {
+        near!(_r2 => _r, 2.9, z, 0.3, {
             // Turned so that the lever points at the balance.
             const LEVER: (f32, f32) = (-0.506_9, -0.862_0); // sin, cos of the direction
             let (x, y) = turn(x, y, LEVER);
@@ -365,7 +370,7 @@ impl Watch {
         // ---- balance with its spring
         let (x, y, r) = flat(BALANCE);
         let zb = p.z - l.balance - 1.95;
-        near!(r, 3.75, zb, 0.75, {
+        near!(r => r, 3.75, zb, 0.75, {
             let a = y.atan2(x);
             let w = a - self.balance;
             let rim = ((r - 3.20).abs() - 0.15).max(zb.abs() - 0.20);
@@ -431,7 +436,7 @@ impl Watch {
         for (w, angle) in [(&RATCHET, 0.0), (&CROWN, 0.098)] {
             let (x, y, r) = flat(w.at);
             let z = p.z - l.ratchet - 0.5 * (w.z.0 + w.z.1);
-            near!(r, w.radius() + 0.15, z, 0.45, {
+            near!(r => r, w.radius() + 0.15, z, 0.45, {
                 let a = y.atan2(x) - angle;
                 let d = toothed(r, a, w, 0.0);
                 put!(sink(d.max(0.55 - r), 0.15, z, 0.05), 10);
@@ -441,8 +446,8 @@ impl Watch {
         }
 
         // ---- jewels: the nearest pivot counts
-        {
-            let mut rj = F::from(99.0);
+        if ((p.z - l.jewels - 2.85).abs() - 0.75).lt(best).any() {
+            let mut rj = F::from(1e4);
             let mut zj = F::from(0.0);
             for (i, c) in PIVOTS.iter().enumerate() {
                 let (_, _, r) = flat(*c);
@@ -451,7 +456,7 @@ impl Watch {
                 rj = rj.min(r);
             }
             let z = p.z - zj - l.jewels;
-            near!(rj, 0.62, z, 0.2, {
+            near!(rj => rj, 0.62, z, 0.2, {
                 let set = sink((rj - 0.47).abs() - 0.085, 0.075, z, 0.03);
                 put!(set, 7);
                 // A ring of ruby with a hollow for the oil.
@@ -461,8 +466,9 @@ impl Watch {
             });
         }
         // ---- blued screws
-        {
-            let mut rs = F::from(99.0);
+        let long = if self.spread { 0.9 } else { 0.12 };
+        if ((p.z - l.screws - 2.45).abs() - 0.91 - long).lt(best).any() {
+            let mut rs = F::from(1e4);
             let (mut u, mut zs) = (F::from(0.0), F::from(0.0));
             for (i, (c, a)) in SCREWS.iter().enumerate() {
                 let (x, y, r) = flat(*c);
@@ -473,8 +479,7 @@ impl Watch {
                 rs = rs.min(r);
             }
             let z = p.z - zs - l.screws;
-            let long = if self.spread { 0.9 } else { 0.12 };
-            near!(rs, 0.6, z + 0.4, 0.4 + long, {
+            near!(rs => rs, 0.6, z + 0.4, 0.4 + long, {
                 let slot = (u.abs() - 0.075).max(0.0 - z);
                 let head = sink(rs - 0.50, 0.11, z, 0.05);
                 put!(head.max(-slot), 11);
@@ -509,12 +514,16 @@ impl Scene for Watch {
 
     #[inline(always)]
     fn dist(&self, p: V) -> F {
-        self.parts::<false>(p).0
+        self.parts::<false>(p, 1e3.into()).0
+    }
+    #[inline(always)]
+    fn within(&self, p: V, limit: F) -> F {
+        self.parts::<false>(p, limit).0
     }
 
     #[inline(always)]
     fn surf(&self, p: V, n: V, view: V) -> Surf {
-        let (_, id) = self.parts::<true>(p);
+        let (_, id) = self.parts::<true>(p, 0.1.into());
         let is = |k: f32| (id - k).abs().lt(0.5);
         let nv = (-n.dot(view)).sat();
         let mut s = Surf::new(n, [0.62, 0.63, 0.66], 1.0, 0.24);
