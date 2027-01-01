@@ -313,7 +313,8 @@ fn slab(lo: &P3, hi: &P3, o: V, inv: V) -> (F, F) {
 
 #[inline(always)]
 fn inverse(d: V) -> V {
-    let f = |a: F| 1.0 / a.abs().lt(1e-7).pick(1e-7, a);
+    // A rough one will do: it is wrong by a millimeter in fifteen meters.
+    let f = |a: F| a.abs().lt(1e-7).pick(1e-7, a).inv();
     v(f(d.x), f(d.y), f(d.z))
 }
 
@@ -393,8 +394,41 @@ impl Tree {
 pub struct Things {
     pub all: Vec<Thing>,
     pub prims: Vec<Prim>,
+    /// Where each shape can matter, with what it melts into.
+    reach: Vec<(P3, P3)>,
     eye: Tree,
     light: Tree,
+}
+
+/// The shapes of a thing that matter to sixteen rays or points.
+pub struct Some16 {
+    which: [u16; Some16::MOST],
+    n: usize,
+}
+
+impl Some16 {
+    const MOST: usize = 256;
+
+    fn all(t: &Thing) -> Some16 {
+        assert!(t.count as usize <= Self::MOST, "a thing of more than {} shapes", Self::MOST);
+        Some16 { which: std::array::from_fn(|i| i as u16), n: t.count as usize }
+    }
+
+    #[inline(always)]
+    fn none() -> Some16 {
+        Some16 { which: [0; Self::MOST], n: 0 }
+    }
+
+    #[inline(always)]
+    fn push(&mut self, i: usize) {
+        self.which[self.n] = i as u16;
+        self.n += 1;
+    }
+
+    #[inline(always)]
+    fn iter(&self) -> impl Iterator<Item = usize> + '_ {
+        self.which[..self.n].iter().map(|i| *i as usize)
+    }
 }
 
 impl Things {
@@ -421,9 +455,19 @@ impl Things {
             (t.lo, t.hi) = (lo.map(|a| a - 1e-4), hi.map(|a| a + 1e-4));
         }
         all.iter_mut().filter(|t| (0..3).any(|n| t.lo[n] > t.hi[n])).for_each(|t| t.count = 0);
+        let mut reach = vec![([0.0; 3], [0.0; 3]); prims.len()];
+        for t in &all {
+            let own = t.first as usize..(t.first + t.count) as usize;
+            let most = prims[own.clone()].iter().fold(0f32, |m, p| m.max(p.k)) + 2e-3;
+            for i in own {
+                let (lo, hi) = prims[i].reach();
+                // What is common to both has a say everywhere.
+                reach[i] = if prims[i].op == COMMON { ([-1e6; 3], [1e6; 3]) } else { (lo.map(|a| a - most), hi.map(|a| a + most)) };
+            }
+        }
         let eye = Tree::grow(&all, |t| t.seen);
         let light = Tree::grow(&all, |t| t.casts);
-        Things { all, prims, eye, light }
+        Things { all, prims, reach, eye, light }
     }
 
     #[inline(always)]
@@ -431,20 +475,41 @@ impl Things {
         &self.prims[t.first as usize..(t.first + t.count) as usize]
     }
 
-    /// Distance to a thing, in its own coordinates.
+    /// Distance to some shapes of a thing, in its own coordinates.
     #[inline(always)]
-    pub fn field(&self, t: &Thing, p: V) -> F {
+    fn field(&self, t: &Thing, some: &Some16, p: V) -> F {
+        let shapes = self.of(t);
         let mut d = F::from(1e9);
-        for s in self.of(t) {
+        for i in some.iter() {
+            let s = &shapes[i];
             d = join(d, s.field(p), s.op, s.k);
         }
         d
     }
 
+    /// The shapes near some points, given in the coordinates of the thing.
+    pub fn around(&self, t: &Thing, p: V, margin: f32, live: M) -> Some16 {
+        if t.count < 3 {
+            return Some16::all(t);
+        }
+        let hi = [p.x, p.y, p.z].map(|c| live.pick(c, -1e6).top() + margin);
+        let lo = [p.x, p.y, p.z].map(|c| -live.pick(-c, -1e6).top() - margin);
+        let (mut some, mut solid) = (Some16::none(), false);
+        for (i, r) in self.reach[t.first as usize..(t.first + t.count) as usize].iter().enumerate() {
+            if (0..3).all(|n| r.0[n] <= hi[n] && lo[n] <= r.1[n]) {
+                some.push(i);
+                solid |= self.of(t)[i].op == ADD;
+            }
+        }
+        if solid { some } else { Some16::all(t) }
+    }
+
     /// Which shape of the thing is at the surface here.
-    pub fn which(&self, t: &Thing, p: V) -> F {
+    pub fn which(&self, t: &Thing, some: &Some16, p: V) -> F {
+        let shapes = self.of(t);
         let (mut d, mut id) = (F::from(1e9), F::from(0.0));
-        for (i, s) in self.of(t).iter().enumerate() {
+        for i in some.iter() {
+            let s = &shapes[i];
             let e = s.field(p);
             let (e, take) = match s.op {
                 ADD => (e, e.lt(d)),
@@ -457,12 +522,39 @@ impl Things {
         id
     }
 
+    /// Go along the rays until they are at the thing. Shapes that no ray comes
+    /// near are left out, and so is the way outside of their boxes.
     #[inline(always)]
-    fn march(&self, t: &Thing, o: V, d: V, near: F, far: F, tight: F, slack: f32, steps: usize, live: M) -> (F, M) {
-        let (mut s, mut open, mut hit) = (near, live, M::NONE);
+    fn march(&self, t: &Thing, o: V, d: V, inv: V, near: F, far: F, tight: F, slack: f32, steps: usize, live: M) -> (F, M) {
+        let (mut s, mut far, mut open, mut hit) = (near, far, live, M::NONE);
+        let some = if t.count < 2 {
+            Some16::all(t)
+        } else {
+            let mut some = Some16::none();
+            let (mut from, mut to) = (F::from(1e9), F::from(-1.0));
+            let own = t.first as usize..(t.first + t.count) as usize;
+            for (i, r) in self.reach[own.clone()].iter().enumerate() {
+                let (a, b) = slab(&r.0, &r.1, o, inv);
+                let pass = live & a.le(b) & a.lt(far) & near.le(b);
+                if pass.any() {
+                    some.push(i);
+                    if self.prims[own.start + i].op == ADD {
+                        from = pass.pick(from.min(a), from);
+                        to = pass.pick(to.max(b), to);
+                    }
+                }
+            }
+            s = near.max(from);
+            far = far.min(to);
+            open = open & s.lt(far);
+            if !open.any() {
+                return (s, hit);
+            }
+            some
+        };
         let mut last = F::from(1e9);
         for _ in 0..steps {
-            let e = self.field(t, v(d.x.fma(s, o.x), d.y.fma(s, o.y), d.z.fma(s, o.z)));
+            let e = self.field(t, &some, v(d.x.fma(s, o.x), d.y.fma(s, o.y), d.z.fma(s, o.z)));
             last = open.pick(e, last);
             let there = open & e.lt(s.fma(slack, tight));
             hit = hit | there;
@@ -508,13 +600,14 @@ impl Things {
             let t = &self.all[node.thing as usize];
             let lo = turn(&t.rot, v(o.x - t.at[0], o.y - t.at[1], o.z - t.at[2]));
             let ld = turn(&t.rot, d);
-            let (a, b) = slab(&t.lo, &t.hi, lo, inverse(ld));
+            let li = inverse(ld);
+            let (a, b) = slab(&t.lo, &t.hi, lo, li);
             let b = b.min(best);
             let pass = pass & a.lt(b);
             if !pass.any() {
                 continue;
             }
-            let (s, hit) = self.march(t, lo, ld, a, b, tight, slack, steps, pass);
+            let (s, hit) = self.march(t, lo, ld, li, a, b, tight, slack, steps, pass);
             let hit = hit & s.lt(best);
             best = hit.pick(s, best);
             id = hit.pick(node.thing as f32, id);
@@ -549,13 +642,14 @@ impl Things {
             let t = &self.all[node.thing as usize];
             let lo = turn(&t.rot, v(o.x - t.at[0], o.y - t.at[1], o.z - t.at[2]));
             let ld = turn(&t.rot, d);
-            let (a, b) = slab(&t.lo, &t.hi, lo, inverse(ld));
+            let li = inverse(ld);
+            let (a, b) = slab(&t.lo, &t.hi, lo, li);
             let b = b.min(far);
             let pass = pass & a.lt(b);
             if !pass.any() {
                 continue;
             }
-            let (_, hit) = self.march(t, lo, ld, a, b, tight, 5e-4, steps, pass);
+            let (_, hit) = self.march(t, lo, ld, li, a, b, tight, 5e-4, steps, pass);
             live = live & !hit;
             if !live.any() {
                 return live;
@@ -564,11 +658,10 @@ impl Things {
         live
     }
 
-    /// Which way the surface of a thing faces, in world coordinates.
+    /// Which way the surface of a thing faces at `q`, in world coordinates.
     #[inline(always)]
-    pub fn normal(&self, t: &Thing, p: V, h: F) -> V {
-        let q = turn(&t.rot, v(p.x - t.at[0], p.y - t.at[1], p.z - t.at[2]));
-        let f = |x: f32, y: f32, z: f32| self.field(t, v(q.x + h * x, q.y + h * y, q.z + h * z));
+    pub fn normal(&self, t: &Thing, some: &Some16, q: V, h: F) -> V {
+        let f = |x: f32, y: f32, z: f32| self.field(t, some, v(q.x + h * x, q.y + h * y, q.z + h * z));
         let (a, b, c, e) = (f(1.0, -1.0, -1.0), f(-1.0, -1.0, 1.0), f(-1.0, 1.0, -1.0), f(1.0, 1.0, 1.0));
         let n = v(a - b - c + e, c + e - a - b, b + e - a - c);
         let n = n * dot(n, n).max(1e-20).rsqrt();

@@ -19,7 +19,7 @@ People and plot are invented. This is not: in December 1993 somebody in
 Billings, Montana, threw a stone through the window of a child's bedroom
 because a menorah could be seen in it. The Billings Gazette printed a menorah
 to cut out, and thousands of neighbors who were not Jewish put it in their
-windows ([Montana Free Press / Daily Montanan](https://dailymontanan.com/2023/12/12/the-christmas-menorahs-story-of-love-and-courage-republished-on-30th-anniversary-of-antisemitism-in-billings/),
+windows ([Daily Montanan](https://dailymontanan.com/2023/12/12/the-christmas-menorahs-story-of-love-and-courage-republished-on-30th-anniversary-of-antisemitism-in-billings/),
 [Facing History](https://www.facinghistory.org/resource-library/not-our-town)).
 
 The eight windows of the house take the colors of the first rainbow flag,

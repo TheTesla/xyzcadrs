@@ -64,6 +64,14 @@ mod imp {
         unsafe { _mm512_storeu_ps(out.as_mut_ptr(), a) };
         out
     }
+    #[inline(always)]
+    pub fn sum(a: Raw) -> f32 {
+        unsafe { _mm512_reduce_add_ps(a) }
+    }
+    #[inline(always)]
+    pub fn top(a: Raw) -> f32 {
+        unsafe { _mm512_reduce_max_ps(a) }
+    }
     /// Pseudo random numbers 0..1 from whole numbers.
     #[inline(always)]
     pub fn hash(x: Raw, y: Raw, z: Raw) -> Raw {
@@ -120,6 +128,8 @@ mod imp {
         splat(a: f32) -> Raw = Raw([a; 16]);
         load(a: &[f32; 16]) -> Raw = Raw(*a);
         store(a: Raw) -> [f32; 16] = a.0;
+        sum(a: Raw) -> f32 = a.0.iter().sum();
+        top(a: Raw) -> f32 = a.0.iter().fold(f32::MIN, |m, x| m.max(*x));
         add(a: Raw, b: Raw) -> Raw = each(|i| a.0[i] + b.0[i]);
         sub(a: Raw, b: Raw) -> Raw = each(|i| a.0[i] - b.0[i]);
         mul(a: Raw, b: Raw) -> Raw = each(|i| a.0[i] * b.0[i]);
@@ -321,8 +331,14 @@ impl F {
         let t = ((self - a) * (1.0 / (b - a))).sat();
         t * t * (3.0 - t * 2.0)
     }
+    #[inline(always)]
     pub fn sum(self) -> f32 {
-        self.store().iter().sum()
+        imp::sum(self.0)
+    }
+    /// The largest of the sixteen.
+    #[inline(always)]
+    pub fn top(self) -> f32 {
+        imp::top(self.0)
     }
 
     #[inline(always)]

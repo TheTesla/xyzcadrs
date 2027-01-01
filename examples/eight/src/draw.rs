@@ -183,10 +183,12 @@ impl Scene {
             let thing = &self.things.all[ids[i] as usize];
             let h = (t * width).max(4e-4);
             let q = turn(&thing.rot, v(p.x - thing.at[0], p.y - thing.at[1], p.z - thing.at[2]));
-            let flat = self.things.normal(thing, p, h * 0.7);
+            let wide = mine.pick(h, 0.0).top();
+            let some = self.things.around(thing, q, wide * 4.0 + 1e-3, mine);
+            let flat = self.things.normal(thing, &some, q, h * 0.7);
             let nq = turn(&thing.rot, flat);
             let shapes = self.things.of(thing);
-            let which = self.things.which(thing, q);
+            let which = self.things.which(thing, &some, q);
             let ws = which.store();
             let mut open = mine;
             for j in 0..16 {
@@ -259,9 +261,9 @@ impl Scene {
         for (i, l) in self.lamps[..n].iter().enumerate() {
             let (dir, _, e) = self.beam(l, a.p, None);
             let bright = l.rgb[0] * 0.3 + l.rgb[1] * 0.6 + l.rgb[2] * 0.1;
-            let e = live.pick(e * (dot(dir, a.n) + 0.15).max(0.0) * bright, 0.0).store();
+            let e = live.pick(e * (dot(dir, a.n) + 0.15).max(0.0) * bright, 0.0);
             // Single rays near a lamp must not count for too little.
-            share[i] = e.iter().sum::<f32>() / 16.0 + 0.6 * e.iter().fold(0.0, |m: f32, x| m.max(*x));
+            share[i] = e.sum() / 16.0 + 0.6 * e.top();
             all += share[i];
         }
         if all <= 1e-9 {
