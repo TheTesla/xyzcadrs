@@ -364,8 +364,9 @@ impl Scene {
         sum
     }
 
-    /// What sixteen rays see: light, plain color, direction, share of color.
-    fn see(&self, maps: &[Map], o: V, d: V, live: M, width: f32, dice: &mut Dice) -> (V, V, V, F) {
+    /// What sixteen rays see: light, plain color, direction, share of color,
+    /// and the light of the haze before it with the way it has come.
+    fn see(&self, maps: &[Map], o: V, d: V, live: M, width: f32, dice: &mut Dice) -> (V, V, V, F, V, F) {
         let things = &self.things;
         let (t, id) = things.nearest(true, o, d, F::from(FAR), 1e-4, width * 0.5, 72, live);
         let hit = live & id.gt(-0.5);
@@ -426,16 +427,20 @@ impl Scene {
             way = hit.pick3(a.n, way);
             tone = hit.pick(a.tone, tone);
         }
+        let far = hit.pick(t, 40.0);
+        let mut haze = v(0.0, 0.0, 0.0);
         if self.look.haze > 0.0 {
-            let far = hit.pick(t, 40.0);
             let keep = (far * -self.look.haze).exp();
-            rgb = rgb * keep + V::from(self.look.mist) * (1.0 - keep) + self.shafts(o, d, far, dice);
+            rgb = rgb * keep + V::from(self.look.mist) * (1.0 - keep);
+            haze = self.shafts(o, d, far, dice);
+            let grey = luma(haze);
+            haze = v(grey.mix(haze.x, tone), grey.mix(haze.y, tone), grey.mix(haze.z, tone));
         }
         let grey = luma(rgb);
         let rgb = v(grey.mix(rgb.x, tone), grey.mix(rgb.y, tone), grey.mix(rgb.z, tone));
         let g = luma(plain);
         let plain = v(g.mix(plain.x, tone), g.mix(plain.y, tone), g.mix(plain.z, tone));
-        (rgb, plain, way, tone)
+        (rgb, plain, way, tone, haze, far)
     }
 
     /// Draw the picture: light per pixel, and the share of color.
@@ -445,12 +450,12 @@ impl Scene {
         let (tx, ty) = (w.div_ceil(T), h.div_ceil(T));
         let samples = self.look.samples.max(1);
         let size = 2.0 * c.half / h as f32;
-        type Cell = ([P3; 256], [P3; 256], [P3; 256], [f32; 256]);
+        type Cell = ([P3; 256], [P3; 256], [P3; 256], [f32; 256], [P3; 256], [f32; 256]);
         let tiles: Vec<Box<Cell>> = (0..tx * ty)
             .into_par_iter()
             .map(|tile| {
                 let (x0, y0) = (tile % tx * T, tile / tx * T);
-                let mut out: Box<Cell> = Box::new(([[0.0; 3]; 256], [[0.0; 3]; 256], [[0.0; 3]; 256], [0.0; 256]));
+                let mut out: Box<Cell> = Box::new(([[0.0; 3]; 256], [[0.0; 3]; 256], [[0.0; 3]; 256], [0.0; 256], [[0.0; 3]; 256], [0.0; 256]));
                 for rank in 0..16usize {
                     let (i, j) = (rank % 4, rank / 4);
                     let px: [f32; 16] = std::array::from_fn(|k| (x0 + i + 4 * (k % 4)) as f32);
@@ -500,7 +505,7 @@ impl Scene {
                                 d = unit_v(to);
                             }
                         }
-                        let (rgb, plain, way, tone) = self.see(maps, o, d, live, size, &mut dice);
+                        let (rgb, plain, way, tone, haze, far) = self.see(maps, o, d, live, size, &mut dice);
                         let put = |to: &mut [P3; 256], c: V, top: f32| {
                             let c = [c.x.store(), c.y.store(), c.z.store()];
                             for k in 0..16 {
@@ -516,9 +521,12 @@ impl Scene {
                         put(&mut out.0, rgb, 60.0);
                         put(&mut out.1, plain, 1.0);
                         put(&mut out.2, way, 1.0);
-                        let t = tone.store();
+                        put(&mut out.4, haze, 20.0);
+                        let (t, l) = (tone.store(), far.store());
                         for k in 0..16 {
-                            out.3[(j + 4 * (k / 4)) * T + i + 4 * (k % 4)] += t[k] / samples as f32;
+                            let at = (j + 4 * (k / 4)) * T + i + 4 * (k % 4);
+                            out.3[at] += t[k] / samples as f32;
+                            out.5[at] += l[k].max(0.05).ln() / samples as f32;
                         }
                     }
                 }
@@ -528,6 +536,9 @@ impl Scene {
         let mut film = Film::new(w, h);
         film.tone = vec![1.0; w * h];
         let (mut plain, mut way) = (vec![[0f32; 3]; w * h], vec![[0f32; 3]; w * h]);
+        // The haze, and where it ends: the logarithm of that way, and the
+        // share of color.
+        let mut haze = vec![[0f32; 5]; w * h];
         let lines = film.rgb.par_chunks_mut(w).zip(film.tone.par_chunks_mut(w));
         lines.zip(plain.par_chunks_mut(w)).zip(way.par_chunks_mut(w)).enumerate().for_each(|(y, (((rgb, tone), p), n))| {
             for x in 0..w {
@@ -535,11 +546,63 @@ impl Scene {
                 (rgb[x], p[x], n[x], tone[x]) = (cell.0[at], cell.1[at], cell.2[at], cell.3[at]);
             }
         });
+        haze.par_chunks_mut(w).enumerate().for_each(|(y, line)| {
+            for (x, p) in line.iter_mut().enumerate() {
+                let (cell, at) = (&tiles[y / T * tx + x / T], y % T * T + x % T);
+                let q = cell.4[at];
+                *p = [q[0], q[1], q[2], cell.5[at], cell.3[at]];
+            }
+        });
         if quality > 0 {
             denoise(w, h, &mut film.rgb, &plain, &way, quality);
+            if self.look.haze > 0.0 {
+                haze = calm(&haze, w, h);
+            }
         }
+        film.rgb.par_iter_mut().zip(&haze).for_each(|(c, q)| {
+            for n in 0..3 {
+                c[n] += q[n];
+            }
+        });
         film
     }
+}
+
+/// Smooth the light of the haze. It changes slowly over the picture, except
+/// where something stands before something else; its noise repeats every four
+/// pixels, so a window of eight by eight takes it away.
+fn calm(from: &[[f32; 5]], w: usize, h: usize) -> Vec<[f32; 5]> {
+    let pass = |from: &[[f32; 5]], across: bool, step: i32| {
+        let mut to = vec![[0f32; 5]; w * h];
+        to.par_chunks_mut(w).enumerate().for_each(|(y, line)| {
+            for (x, out) in line.iter_mut().enumerate() {
+                let me = from[y * w + x];
+                let (mut sum, mut all) = ([0f32; 3], 0f32);
+                for i in -4..4 {
+                    // Half a pixel to the left, half to the right.
+                    let i = (if (x + y) % 2 == 0 { i } else { i + 1 }) * step;
+                    let (x, y) = if across { (x as i32 + i, y as i32) } else { (x as i32, y as i32 + i) };
+                    if x < 0 || y < 0 || x >= w as i32 || y >= h as i32 {
+                        continue;
+                    }
+                    let q = from[y as usize * w + x as usize];
+                    let (a, b) = ((q[3] - me[3]) * 7.0, (q[4] - me[4]) * 4.0);
+                    let k = 1.0 / (1.0 + (a * a + b * b) * (a * a + b * b));
+                    for n in 0..3 {
+                        sum[n] += q[n] * k;
+                    }
+                    all += k;
+                }
+                *out = [sum[0] / all, sum[1] / all, sum[2] / all, me[3], me[4]];
+            }
+        });
+        to
+    };
+    let a = pass(from, true, 1);
+    let a = pass(&a, false, 1);
+    // Once more, wider: what is left are faint clouds.
+    let a = pass(&a, true, 3);
+    pass(&a, false, 3)
 }
 
 fn mix3(a: V, b: V, t: F) -> V {

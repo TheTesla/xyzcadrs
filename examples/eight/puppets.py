@@ -168,7 +168,7 @@ class Puppet:
             base = neck.moved(0, b.neck + b.head[1] * 0.82, 0)
             d = unit(base.inside(p.see))
             y, x = math.degrees(math.atan2(d[0], d[2])), -math.degrees(math.asin(clamp(d[1], -1, 1)))
-            hy, hx = clamp(y * 0.75, -75, 75), clamp(x * 0.7, -35, 40)
+            hy, hx = clamp(y * 0.68, -70, 70), clamp(x * 0.58, -30, 40)
             yaw, pitch = yaw + hy, pitch + hx
             self.eye_way = (p.gaze[0] + clamp(y - yaw, -38, 38), p.gaze[1] + clamp(x - pitch, -28, 28))
         return neck * Place((0, b.neck * 0.3, 0), turn(yaw, pitch, roll)) * Place((0, b.neck * 0.7 + b.head[1] * 0.82, 0.012))
@@ -620,7 +620,8 @@ class Emil(Puppet):
         if self.apron:
             t = new(self.waist)
             t.egg((0.176, 0.21, 0.131), "apron", (0, 0.045, 0.002))
-            t.half("apron", (0, -0.085, 0), k=0.01)
+            t.egg((0.158, 0.15, 0.128), "apron", (0, -0.125, 0.0), k=0.10)
+            t.half("apron", (0, -0.115, 0), k=0.01)
             t.box((0.5, 0.9, 0.30), "apron", (0, -0.1, -0.122), op=CUT)
             t.box((0.5, 0.2, 0.5), "apron", (0, 0.245, 0.05), op=CUT, k=0.01)
             t.box((0.12, 0.30, 0.5), "apron", (0.176, 0.155, 0.05), op=CUT, twin=True, round=0.05, k=0.02)

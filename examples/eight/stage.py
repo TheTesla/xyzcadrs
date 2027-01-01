@@ -12,10 +12,11 @@ import numpy as np
 
 import script
 from kit import *
-from puppets import Pose
+from puppets import Cat, Pose
 
 FPS, HOLD = 24, 2
-VOICES = os.environ.get("VOICES", "voices")
+WORK = os.environ.get("WORK", "work")
+VOICES = f"{WORK}/voices"
 
 
 # ------------------------------------------------------------------- time
@@ -138,7 +139,7 @@ class Wish:
 
     def at(self, t):
         w = self.what
-        return w.eyes(t) if isinstance(w, Actor) else np.asarray(w(t) if callable(w) else w, float)
+        return w.eyes(t) if hasattr(w, "eyes") else np.asarray(w(t) if callable(w) else w, float)
 
 
 # ----------------------------------------------------------------- actors
@@ -166,7 +167,11 @@ class Actor:
             t += r.choice([r.uniform(1.6, 3), r.uniform(2.5, 5.5), 0.3])
         self.height = puppet.body.hip + puppet.body.waist + puppet.body.chest + puppet.body.neck + puppet.body.head[1]
         self.still = []                     # times without small movements
-        self.props = {}
+        self.also = []                      # changes to the finished pose
+        self.holds = []                     # things in its hands
+        self.seat = [(-1e9, None)]
+        self.steps = []                     # when a foot comes down
+        self.place = None                   # only to be seen in these places
 
     # ---------------------------------------------------------- the score
     def score(self, t, dur=0.35, over=0.0, **o):
@@ -178,7 +183,7 @@ class Actor:
                 self.looks.sort(key=lambda q: q[0])
             elif k in ("left", "right"):
                 world = isinstance(v, tuple) and len(v) == 4 and v[0] == "world"
-                p = None if v is None else v[1] if world and callable(v[1]) else np.asarray(v[1:] if world else v, float)
+                p = None if v is None else v if callable(v) else v[1] if world and callable(v[1]) else np.asarray(v[1:] if world else v, float)
                 self.hands[k].append((t, "world" if world else "self", p, dur))
                 self.hands[k].sort(key=lambda q: q[0])
             else:
@@ -188,6 +193,17 @@ class Actor:
                         self.tracks[k] = Track(v)
                         continue
                 self.tracks[k].to(t, v, dur, over)
+        return self
+
+    def sit(self, t, hip=0.50, forward=0.28, wide=0.12):
+        """Sit down at once; `hip=None` stands up again."""
+        self.seat.append((t, None if hip is None else (hip, forward, wide)))
+        self.seat.sort(key=lambda q: q[0])
+        return self
+
+    def hold(self, draw, t0=-1e9, t1=1e9):
+        """Draw something with every picture between two times."""
+        self.holds.append((t0, t1, draw))
         return self
 
     def show(self, t, yes=True):
@@ -205,7 +221,15 @@ class Actor:
         self.moves.append(("walk", t0, t1 - t0, [np.asarray(p if len(p) == 3 else (p[0], None, p[1]), object) for p in to],
                            step, yaw, lift, sneak, back, dip))
         self.moves.sort(key=lambda m: m[1])
+        at = self.stand(t0 - 1e-3)[0]
+        path = [at] + [np.array([p[0], at[1] if p[1] is None else p[1], p[2]], float) for p in self.moves_to(t0)]
+        length = sum(float(np.linalg.norm((b - a) * (1, 0, 1))) for a, b in zip(path, path[1:]))
+        n = max(1, round(length / step))
+        self.steps += [(t0 + (k + 1) * (t1 - t0) / (n + 1), 0.4 if sneak else 1.0) for k in range(n + 1)]
         return self
+
+    def moves_to(self, t0):
+        return [m for m in self.moves if m[0] == "walk" and m[1] == t0][0][3]
 
     def put(self, t, at, yaw=None):
         """Be somewhere else at once, off screen."""
@@ -347,6 +371,11 @@ class Actor:
         root = Place(p.at, turn(yaw))
         if "left_foot" not in self.tracks:
             p.left_foot, p.right_foot = [(*root.inside(q[:3]), q[3] - yaw) for q in feet]
+        seat = [q for t0, q in self.seat if t >= t0][-1]
+        if seat:
+            p.hip = seat[0] + (p.hip - self.puppet.body.hip)
+            if "left_foot" not in self.tracks:
+                p.left_foot, p.right_foot = (seat[2], 0, seat[1] + 0.02, 8), (-seat[2], 0, seat[1] - 0.02, -8)
         # Hands: points of the world come along only as far as they must.
         for k, s in (("left", 1), ("right", -1)):
             v, seen = None, False
@@ -399,6 +428,8 @@ class Actor:
         h = p.head
         p.head = (h[0] + shake * (0.8 * math.sin(t * 0.9 + len(self.name)) + r.uniform(-0.3, 0.3)), h[1] + shake * r.uniform(-0.3, 0.3),
                   h[2] + shake * (0.7 * math.sin(t * 0.7 + 2) + r.uniform(-0.25, 0.25)))
+        for f in self.also:
+            f(p, t)
         return p
 
     def visible(self, t):
@@ -412,8 +443,11 @@ class Actor:
         if self.visible(t):
             p = self.pose(t)
             for k, v in p.extra.items():
-                setattr(self.puppet, k, v)
+                setattr(self.puppet, k, int(round(v)) if k == "hat" else v)
             self.puppet.build(pic, p)
+            for t0, t1, draw in self.holds:
+                if t0 <= t < t1:
+                    draw(pic, self, t)
 
     def palm(self, side):
         """Where a hand is now; after `build`."""
@@ -422,6 +456,49 @@ class Actor:
 
 def wrap(a):
     return (a + 180) % 360 - 180
+
+
+class Inspector:
+    """The cat. It moves when it likes."""
+
+    def __init__(self, at, yaw=0.0, lids=0.45, head=(0, 0, 0), gaze=(0, 0), tone=1.0, group=0):
+        self.name = "cat"
+        self.cat = Cat()
+        self.cat.tone, self.cat.group = tone, group
+        self.place = None
+        self.at, self.turned = Track(at), Track(yaw)
+        self.tracks = dict(lids=Track(lids), head=Track(head), gaze=Track(gaze), open=Track(0.0), ears=Track(0.0))
+        self.shown = [(-1e9, True)]
+        r = random.Random(8)
+        self.blinks, t = [], 1.0
+        while t < CLOCK.length + 5:
+            self.blinks.append(t)
+            t += r.uniform(2.5, 7)
+
+    visible, show = Actor.visible, Actor.show
+
+    def score(self, t, dur=0.3, over=0.0, **o):
+        for k, v in o.items():
+            (self.at if k == "at" else self.turned if k == "yaw" else self.tracks[k]).to(t, v, dur, over)
+        return self
+
+    def yawn(self, t, dur=1.5):
+        self.score(t, 0.35, open=1.0, lids=0.95, ears=0.8)
+        self.score(t + dur - 0.35, 0.3, open=0.0, lids=0.5, ears=0.0)
+        self.score(t, 0.4, head=(0, -14, 4))
+        return self.score(t + dur - 0.3, 0.3, head=(0, 0, 0))
+
+    def eyes(self, t):
+        return self.at.at(t) + np.array([0, 0.45, 0.05])
+
+    def build(self, pic, t):
+        if not self.visible(t):
+            return
+        o = {k: v.at(t) for k, v in self.tracks.items()}
+        for b in self.blinks:
+            if b <= t < b + 0.2:
+                o["lids"] = 1.0
+        self.cat.build(pic, tuple(self.at.at(t)), self.turned.at(t), tail=0.6 * math.sin(t * 1.3) + 0.3 * math.sin(t * 2.9), **o)
 
 
 # ---------------------------------------------------------------- cameras
@@ -484,11 +561,20 @@ class Scene:
     def __init__(self, name):
         self.name = name
         self.start, self.end = CLOCK.scenes[name]
-        self.actors, self.shots, self.things = [], [], []
+        self.actors, self.shots, self.things, self.sounds = [], [], [], []
         self.sets = {}
+
+    def sound(self, t, name, gain=1.0, pan=0.0, **o):
+        """Something is to be heard."""
+        self.sounds.append(dict(t=float(t), name=name, gain=gain, pan=pan, **o))
+        return self
 
     def actor(self, *a, **o):
         self.actors.append(Actor(*a, **o))
+        return self.actors[-1]
+
+    def cat(self, *a, **o):
+        self.actors.append(Inspector(*a, **o))
         return self.actors[-1]
 
     def shot(self, t, camera, place="main", look=None, only=None, without=(), each=None, name=None):
@@ -523,10 +609,11 @@ class Scene:
         pic = make.copy()
         pic.look.update(seed=sum(map(ord, shot["name"])) % 997)
         for a in self.actors:
-            if (shot["only"] is None or a.name in shot["only"]) and a.name not in shot["without"]:
+            if (shot["only"] is None or a.name in shot["only"]) and a.name not in shot["without"] and \
+                    (a.place is None or shot["place"] in a.place):
                 a.build(pic, pose)
         for f in self.things:
-            f(pic, pose, shot)
+            f(pic, pose, shot["place"])
         if shot["each"]:
             shot["each"](pic, pose)
         shot["camera"].set(pic, t)

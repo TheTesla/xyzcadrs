@@ -1,5 +1,6 @@
 """Everything that is written, printed or painted in the film."""
 
+import functools
 import math
 import os
 import random
@@ -41,6 +42,7 @@ def arrow(d, x, y, w, h, way, fill):
     d.polygon([(x + px * w, y + py * h) for px, py in q], fill=fill)
 
 
+@functools.lru_cache(None)
 def sign(text, way):
     """The red signs."""
     m = Image.new("RGBA", (640, 300), (196, 22, 28, 255))
@@ -99,21 +101,25 @@ def cake(d, x, y, s):
         d.ellipse((cx - 7 * s, y - 96 * s, cx + 7 * s, y - 72 * s), fill=(250, 180, 30))
 
 
+@functools.lru_cache(None)
 def banner():
-    m = paper(2600, 460, (250, 246, 236), 3, 3)
+    m = paper(3000, 430, (250, 246, 236), 3, 3)
     d = ImageDraw.Draw(m)
     f = font("PatrickHand", 300)
     gap = 6
-    x = (2600 - sum(f.getlength(c) + gap for c in "ALLES GUTE HERR BRUMMEL!")) / 2
-    wobble(m, x, 215, "ALLES GUTE HERR BRUMMEL!", f, CRAYONS, 2, 7, 12, gap)
+    while sum(f.getlength(c) + gap for c in "ALLES GUTE HERR BRUMMEL!") > 2820:
+        f = font("PatrickHand", f.size - 4)
+    x = (3000 - sum(f.getlength(c) + gap for c in "ALLES GUTE HERR BRUMMEL!")) / 2
+    wobble(m, x, 205, "ALLES GUTE HERR BRUMMEL!", f, CRAYONS, 2, 7, 12, gap)
     for i in range(26):
         r = random.Random(i)
-        q, w = r.randint(40, 2560), r.choice([26, 430])
+        q, w = r.randint(40, 2960), r.choice([26, 404])
         k = r.randint(9, 17)
         d.regular_polygon((q, w + r.randint(-8, 8), k), 5, r.randint(0, 70), fill=CRAYONS[i % 7])
     return m
 
 
+@functools.lru_cache(None)
 def drawing():
     """Mr Brummel and his cat, by Mia."""
     m = paper(900, 660, (252, 250, 244), 5, 2)
@@ -144,6 +150,7 @@ def drawing():
     return m
 
 
+@functools.lru_cache(None)
 def clock(hour, minute, second=0):
     """A station clock."""
     m = Image.new("RGBA", (600, 600), (248, 248, 244, 255))
@@ -173,6 +180,7 @@ def clock(hour, minute, second=0):
 SCREEN = (720, 540)
 
 
+@functools.lru_cache(None)
 def screen(log, typed="", cursor=True, name="Brömmel"):
     """The forum. `log` holds (who, text); the last lines fit."""
     w, h = SCREEN
@@ -211,6 +219,7 @@ def screen(log, typed="", cursor=True, name="Brömmel"):
     return m
 
 
+@functools.lru_cache(None)
 def note(text, color=(246, 226, 120), seed=1, size=(360, 300), ink=(40, 36, 46), big=66):
     m = paper(*size, color, seed, 4)
     d = ImageDraw.Draw(m)
@@ -234,6 +243,45 @@ def photo(picture, seed=1, text=None):
     return m
 
 
+LIST = ["Erdgeschoß:  Krüger", "1. Stock links:  Familie Lehmann", "1. Stock rechts:  Witwe Thiele", "2. Stock links:  Blum.  Leuchter im Fenster!"]
+
+
+@functools.lru_cache(None)
+def who_lives_where(n=999, line=0.0):
+    """A page from 1938: `n` letters of the last line are written, and it is
+    underlined as far as `line`."""
+    m = paper(1100, 760, (214, 200, 168), 21, 7)
+    d = ImageDraw.Draw(m)
+    for i in range(9):
+        d.line((60, 150 + 76 * i, 1040, 150 + 76 * i), fill=(150, 150, 160), width=2)
+    d.line((120, 0, 120, 760), fill=(170, 90, 90), width=2)
+    f = font("ReenieBeanie", 84)
+    ink = (28, 30, 52)
+    d.text((140, 60), "Gartenstraße 14", font=f, fill=ink, stroke_width=1)
+    ends = []
+    for i, t in enumerate(LIST):
+        t = t[:n] if i == 3 else t
+        d.text((140, 186 + 114 * i - 32), t, font=font("ReenieBeanie", 76), fill=ink, stroke_width=1)
+        ends.append((140 + font("ReenieBeanie", 76).getlength(t), 186 + 114 * i))
+    if line > 0:
+        x1 = 140 + font("ReenieBeanie", 76).getlength(LIST[3])
+        d.line((140, 596, mix(140, x1, line), 592), fill=ink, width=7)
+    return m
+
+
+def mix(a, b, t):
+    return a + (b - a) * t
+
+
+def pen_at(n=999, line=0.0):
+    """Where on that page the pen is, 0..1 from its left and top."""
+    f = font("ReenieBeanie", 76)
+    if line > 0:
+        return mix(140, 140 + f.getlength(LIST[3]), line) / 1100, 594 / 760
+    return (140 + f.getlength(LIST[3][:n])) / 1100, (550 - 8 * (n % 2)) / 760
+
+
+@functools.lru_cache(None)
 def certificate():
     m = paper(700, 500, (236, 226, 200), 8, 3)
     d = ImageDraw.Draw(m)
@@ -245,6 +293,7 @@ def certificate():
     return m
 
 
+@functools.lru_cache(None)
 def calendar():
     m = paper(420, 560, (246, 244, 238), 9, 2)
     d = ImageDraw.Draw(m)
@@ -261,6 +310,7 @@ def calendar():
     return m
 
 
+@functools.lru_cache(None)
 def number():
     m = Image.new("RGBA", (400, 400), (16, 50, 120, 255))
     d = ImageDraw.Draw(m)
@@ -269,6 +319,7 @@ def number():
     return m
 
 
+@functools.lru_cache(None)
 def bells():
     m = Image.new("RGBA", (300, 560), (150, 146, 138, 255))
     d = ImageDraw.Draw(m)
@@ -281,6 +332,7 @@ def bells():
     return m
 
 
+@functools.lru_cache(None)
 def chips():
     m = Image.new("RGBA", (420, 560), (206, 40, 30, 255))
     d = ImageDraw.Draw(m)
@@ -292,6 +344,7 @@ def chips():
     return m
 
 
+@functools.lru_cache(None)
 def flowers(paper_color=(232, 196, 120), seed=4):
     """Not used for walls but for cloth: a cheerful print."""
     m = Image.new("RGBA", (512, 512), paper_color + (255,))
@@ -309,6 +362,7 @@ def flowers(paper_color=(232, 196, 120), seed=4):
     return m.filter(ImageFilter.GaussianBlur(0.8))
 
 
+@functools.lru_cache(None)
 def poster(title, sub, color, ink=(250, 246, 236)):
     m = paper(500, 700, color, 11, 4)
     d = ImageDraw.Draw(m)

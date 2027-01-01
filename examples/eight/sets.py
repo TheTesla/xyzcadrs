@@ -74,7 +74,7 @@ def door(pic, x, z, w=0.86, h=2.05, mat="dark_oak_y", open=0.0, hinge=1, spy=Tru
     for s in (1, -1):
         t.box((0.08, h + 0.08, 0.14), mat, (s * (w / 2 + 0.04), (h + 0.08) / 2, 0), round=0.01)
     t.box((w + 0.16, 0.08, 0.14), mat, (0, h + 0.04, 0), round=0.01)
-    d = Place((x + hinge * w / 2, 0, z), turn(-hinge * open * face))
+    d = Place((x + hinge * w / 2, 0, z), turn(hinge * open * face))
     k = -hinge
     t = pic.thing(d)
     t.box((w, h, 0.045), mat, (k * w / 2, h / 2, 0), round=0.004)
@@ -97,8 +97,8 @@ def door(pic, x, z, w=0.86, h=2.05, mat="dark_oak_y", open=0.0, hinge=1, spy=Tru
 SEAT = (-2.1, -0.47)                        # where he sits at his desk
 
 
-def room_b(pic, photos=(), time=(19, 42), log=None, typed="", walls=("back", "left", "right", "front"), lamp=True,
-           blinds=18, monitor=True):
+def room_b(pic, photos=(), time=(19, 42, 10), log=None, typed="", walls=("back", "left", "right", "front"), lamp=True,
+           blinds=18, monitor=True, bars=True):
     """Dark, tidy, and everything has its number."""
     x0, x1, z0, z1 = -3.7, -0.1, -1.6, 1.6
     box(pic, (x0, -0.1, z0), (x1, 0, z1), "boards_b")
@@ -130,7 +130,7 @@ def room_b(pic, photos=(), time=(19, 42), log=None, typed="", walls=("back", "le
         t = pic.thing(Place(((x0 + x1) / 2, TOP / 2, z1 + 0.06)))
         t.box((x1 - x0 + 0.2, TOP, 0.12), "paper_b")
         t.box((ww, wh, 0.5), "frame", (wx - (x0 + x1) / 2, wy - TOP / 2, 0), op=CUT)
-        window(pic, wx, wy, z1 + 0.06, ww, wh)
+        window(pic, wx, wy, z1 + 0.06, ww, wh, bars=bars)
         t = pic.thing(Place((wx, 0.42, z1 - 0.06)))
         for i in range(9):
             t.box((0.09, 0.55, 0.07), "radiator", ((i - 4) * 0.105, 0, 0), round=0.03)
@@ -302,7 +302,7 @@ def screen(pic, p, log, typed, glow=1.25):
     t.drum(0.07, 0.05, "case", (0, 0.045, 0), round=0.01)
     t = pic.thing(p)
     t.drum(0.008, 0.008, "case_dark", (0.17, 0.085, 0.165), axis=(0, 0, 1))
-    sheet("screen", maps.screen(log or [], typed), (0.345, 0.265), glow=glow, rough=0.12, shift=(0, 0))
+    sheet("screen", maps.screen(tuple(log or ()), typed), (0.345, 0.265), glow=glow, rough=0.12, shift=(0, 0))
     t = pic.thing(p)
     t.ball(0.9, "screen", (0, 0, 0))
     t.rows.pop()
@@ -542,8 +542,13 @@ def plant(pic, at, k=1.0, seed=1):
             t.egg((0.032 * k, 0.065 * k, 0.008 * k), "leaf", e, rot=along((e[0] - m[0], e[1] - m[1], e[2] - m[2]), (0, 1, 0.3)), k=0.01)
 
 
+def door_r(pic, open=0.0):
+    """The door that is always open."""
+    return door(pic, 0.72, -1.59, mat="mint", open=open, hinge=-1, spy=False)
+
+
 def room_r(pic, walls=("back", "left", "right", "front"), party=True, table=True, candles=9, t=0.0, bulbs=1.0, door_open=55.0, oven=True,
-           cake_at=None, moon=True, stand=True, benches=True):
+           moon=True, stand=True, benches=True, crisps=True):
     """Warm, crowded, and it smells of cake and engine oil."""
     x0, x1, z0, z1 = 0.1, 3.7, -1.6, 1.6
     box(pic, (x0, -0.1, z0), (x1, 0, z1), "boards_r")
@@ -555,18 +560,19 @@ def room_r(pic, walls=("back", "left", "right", "front"), party=True, table=True
         w = pic.thing(Place(((x0 + x1) / 2, TOP / 2, z0 - 0.05)))
         w.box((x1 - x0 + 0.2, TOP, 0.10), "paper_r")
         w.box((dw, 2.05 * 2, 0.5), "paper_r", (dx - (x0 + x1) / 2, -TOP / 2, 0), op=CUT)
-        door(pic, dx, z0 + 0.01, mat="mint", open=door_open, hinge=-1, spy=False)
+        if door_open is not None:
+            door_r(pic, door_open)
         box(pic, (dx + dw / 2 + 0.06, 0, z0), (x1, 0.10, z0 + 0.02), "frame", round=0.004)
         # The stairs behind the door.
         box(pic, (x0 - 0.5, 0, z0 - 1.3), (x1, TOP, z0 - 1.2), "stair_wall")
         box(pic, (x0 - 0.5, -0.1, z0 - 1.3), (x1, 0, z0 - 0.1), "stair_floor")
         if stand:
             motorcycle(pic, Place((1.98, 0, -1.06), turn(-4)))
-        picture(pic, "poster_r", maps.poster("RUTH", "SCHRAUBT SEIT 1961", (30, 74, 92)), (1.52, 1.52, z0 + 0.012), 0.36, "black")
+        picture(pic, "poster_r", maps.poster("RUTH", "SCHRAUBT SEIT 1961", (30, 74, 92)), (1.53, 1.36, z0 + 0.012), 0.34, "black")
         picture(pic, "drawing", maps.drawing(), (2.30, 1.47, z0 + 0.008), 0.34)
         tools(pic, (2.86, 1.45, z0 + 0.01))
         if party:
-            banner(pic, (1.98, 2.10, z0 + 0.10), 2.35)
+            banner(pic, (2.12, 2.16, z0 + 0.10), 2.70)
     if "left" in walls:
         box(pic, (0, 0, z0), (x0, TOP, z1), "paper_r")
         box(pic, (x0, 0, z0), (x0 + 0.02, 0.10, z1), "frame", round=0.004)
@@ -590,7 +596,8 @@ def room_r(pic, walls=("back", "left", "right", "front"), party=True, table=True
     if party:
         pennants(pic, (x0 + 0.05, 2.36, 0.4), (x1 - 0.05, 2.36, 0.1))
         pennants(pic, (x0 + 0.05, 2.34, -0.95), (x1 - 0.05, 2.36, -0.7), 3)
-        red_sign(pic, "sign_party", "PARTY", ">", (1.30 - 0.06, 1.88, z0 + 0.012), 0.30)
+        red_sign(pic, "sign_party", "PARTY", ">", (1.41, 1.72, z0 + 0.012), 0.30)
+        red_sign(pic, "sign_cake", "KUCHEN", ">", (1.90, 1.72, z0 + 0.012), 0.30)
         for i, (x, y, z, c) in enumerate(((3.40, 1.98, 0.72, "red"), (3.22, 2.10, 0.92, "yellow"), (3.50, 2.14, 1.02, "teal"), (0.36, 2.02, -0.25, "pink"), (0.34, 2.12, 0.05, "orange"))):
             balloon(pic, (x, y + 0.012 * math.sin(t * 1.3 + i), z), c)
     if benches:
@@ -612,14 +619,12 @@ def room_r(pic, walls=("back", "left", "right", "front"), party=True, table=True
             for s in (1, -1):
                 t2.limb((a, h - 0.03, s * 0.22), (a * 1.08, 0.012, s * 0.25), 0.014, 0.014, "bench_leg")
         chips(pic, (x - 0.38, h, z + 0.06))
-        bag(pic, Place((x - 0.14, h + 0.005, z - 0.17), turn(14)))
+        if crisps:
+            bag(pic, Place((x - 0.54, h + 0.005, z - 0.14), turn(24)))
         for i, (a, b) in enumerate(((0.16, 0.19), (0.30, 0.21), (0.50, 0.14), (0.54, -0.10), (-0.56, -0.16))):
             cup = pic.thing(Place((x + a, h, z + b)))
             cup.cone(0.026, 0.036, 0.095, "c_" + BRIGHT[(i * 3) % 8], (0, 0.048, 0), round=0.004)
             cup.cone(0.022, 0.032, 0.09, "c_white", (0, 0.056, 0), op=CUT)
-        if cake_at is None:
-            pass
-        # Presents under the table? No, on the bench.
     # Lamps.
     if bulbs > 0:
         pendant(pic, (TABLE[0], 1.86, TABLE[1]), bulbs)
@@ -679,7 +684,7 @@ def pennants(pic, a, b, seed=0):
             u = (i + 0.5) / n
             p = line(u)
             slope = math.degrees(math.atan2((line(u + 0.01) - line(u - 0.01))[1], 0.02 * (b[0] - a[0])))
-            t.prism(3, 0.078, 0.005, "c_" + BRIGHT[(i * 3 + seed) % 8], p + np.array([0, -0.042, 0]), rot=turn(yaw, 6 * math.sin(i * 2.1), slope + 180))
+            t.prism(3, 0.078, 0.005, "c_" + BRIGHT[(i * 3 + seed) % 8], p + np.array([0, -0.040, 0]), rot=turn(yaw, 6 * math.sin(i * 2.1), slope))
 
 
 def balloon(pic, at, color, string=0.5):
@@ -749,16 +754,16 @@ def tools(pic, at):
 def shelf_r(pic, x0):
     """Books, helmets, and a photograph."""
     for y in (1.12, 1.58):
-        box(pic, (x0, y, -0.95), (x0 + 0.26, y + 0.028, 0.30), "oak", round=0.004)
+        box(pic, (x0, y, -0.66), (x0 + 0.26, y + 0.028, 0.42), "oak", round=0.004)
     r = random.Random(9)
-    z, i, t = -0.90, 0, None
-    while z < -0.12:
+    z, i, t = -0.63, 0, None
+    while z < 0.02:
         w, h = r.uniform(0.028, 0.055), r.uniform(0.20, 0.30)
         if i % 6 == 0:
             t = pic.thing()
         t.box((0.18, h, w - 0.003), "c_" + r.choice(BRIGHT + ["white", "blue"]), (x0 + 0.12, 1.148 + h / 2, z + w / 2), round=0.004)
         z, i = z + w, i + 1
-    for z, c in ((-0.66, "tank"), (-0.30, "enamel"), (0.06, "c_blue")):
+    for z, c in ((-0.44, "tank"), (-0.08, "enamel"), (0.26, "c_blue")):
         t = pic.thing(Place((x0 + 0.14, 1.735, z), turn(90)))
         t.egg((0.125, 0.130, 0.140), c)
         t.box((0.20, 0.10, 0.2), "rubber", (0, 0.0, 0.14), round=0.03, op=CUT, k=0.01)
@@ -1079,3 +1084,41 @@ def stairs(pic, light=1.0, doors=(0.0, 0.0), signs=True):
         red_sign(pic, "sign_up", "PARTY", ">", (1.15, 1.72, 4.09), 0.46, turn(180))
     pic.thing(casts=False).egg((0.17, 0.07, 0.17), "glass_w", (0, 2.58, 1.1))
     pic.lamp((0, 2.42, 1.1), tuple(9.0 * light * q for q in (1.0, 0.86, 0.62)), 0.10)
+
+
+# ------------------------------------------------------------- another year
+stuff("old_paper", a="#d9cbaa", rough=0.9)
+
+
+def old_window(pic, light=1.0):
+    """A window in 1938, seen from the street. Its middle is at the origin."""
+    w = pic.thing(Place((0, 0, -0.15)))
+    w.box((8, 7, 0.30), "bricks_far")
+    w.box((1.10, 1.50, 1.0), "frame", op=CUT)
+    window(pic, 0, 0, -0.14, 1.10, 1.50, depth=0.08, sill=False)
+    box(pic, (-0.72, -0.86, -0.25), (0.72, -0.75, 0.14), "stone", round=0.02)
+    box(pic, (-0.68, 0.75, -0.05), (0.68, 0.92, 0.06), "stone", round=0.02)
+    for s in (1, -1):
+        curtain(pic, s * 0.42, 0.0, -0.26, 0.20, 1.50)
+    box(pic, (-1.3, -2.0, -2.2), (1.3, 1.6, -2.1), "paper_b")
+    for s in (1, -1):
+        box(pic, (s * 1.2, -2.0, -2.2), (s * 1.3, 1.6, -0.3), "paper_b")
+    box(pic, (-1.3, 1.5, -2.2), (1.3, 1.6, -0.3), "ceiling")
+    if light > 0.01:
+        pic.lamp((0.5, 1.0, -1.1), (16.0 * light,) * 3, 0.10, shaft=1.0)
+        pic.lamp((-0.3, 0.3, 0.0), (1.2 * light,) * 3, 0.10)
+    pic.lamp((-2.5, 2.5, 4.0), (26.0,) * 3, 0.1)
+
+
+def old_door(pic, open=0.0):
+    """Somebody else's door, in the same year."""
+    w = pic.thing(Place((0, 1.5, -0.05)))
+    w.box((7, 3.4, 0.10), "oil")
+    w.box((0.96, 4.2, 1.0), "oil", (0, -1.5, 0), op=CUT)
+    box(pic, (-3.5, -0.1, -0.1), (3.5, 0, 4), "terrazzo")
+    box(pic, (-3.5, -0.1, -3), (3.5, 0, -0.1), "boards_b")
+    door(pic, 0, -0.02, w=0.90, mat="dark_oak_y", open=open, hinge=1, spy=False, face=-1)
+    for a, b in (((-1.4, 0, -2.1), (1.4, 2.7, -2.0)), ((-1.5, 0, -2.1), (-1.4, 2.7, -0.1)), ((1.4, 0, -2.1), (1.5, 2.7, -0.1)), ((-1.5, 2.6, -2.1), (1.5, 2.7, -0.1))):
+        box(pic, a, b, "paper_r")
+    if open > 1:
+        pic.lamp((0.1, 1.9, -1.1), (16, 9.2, 4.6), 0.10, shaft=1.0)
