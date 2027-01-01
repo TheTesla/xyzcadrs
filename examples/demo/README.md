@@ -28,6 +28,10 @@ sounds and no keyframes in this folder.
   the escape wheel moves.
 - **The music** comes out of `music.py`: drums, strings, voices of the
   synthesizer, room and echo, computed sample by sample.
+- **No strobe.** More than three flashes in a second can cause seizures, and
+  bright things fly past quickly here. `calm.py` counts them at every place of
+  the picture after WCAG 2.3.1 and softly dims the weakest ones, so that no
+  place flashes more often than that.
 - **`script.py` keeps the time.** What is typed and when is written there
   once; picture, text and sound read it.
 

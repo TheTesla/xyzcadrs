@@ -1,9 +1,10 @@
 """Text over the pictures, and the sound below them::
 
-    python overlay.py folder sound.wav film.mp4 [--crf=18] [--from=beat] [--to=beat]
+    python overlay.py folder sound.wav film.mp4 [--crf=18] [--from=beat] [--to=beat] [--calm=0]
 
 `folder` holds the segments of `demo film`. What is written, and when, is in
-script.py.
+script.py. Places that would flash too often are dimmed first, see calm.py;
+`--calm=0` leaves that out.
 """
 
 import functools
@@ -15,6 +16,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
+import calm
 import script
 
 FONT = "/usr/share/fonts/truetype/jetbrains-mono/JetBrainsMono-{}.ttf"
@@ -267,9 +269,10 @@ def probe(path):
     return s["width"], s["height"], a / b
 
 
-def compose(folder, sound, out, crf=18, preset="slow", first=0.0, last=script.BEATS):
+def compose(folder, sound, out, crf=18, preset="slow", first=0.0, last=script.BEATS, soft=True):
     parts = sorted(Path(folder).glob("*.mkv"))
     w, h, fps = probe(parts[0])
+    keep = calm.calm(calm.small(folder), round(fps)) if soft else None
     table = Path(folder) / "parts.txt"
     table.write_text("".join(f"file '{p.resolve()}'\n" for p in parts))
     start, end = first * 60 / script.BPM, last * 60 / script.BPM
@@ -290,6 +293,8 @@ def compose(folder, sound, out, crf=18, preset="slow", first=0.0, last=script.BE
         if t < first or t >= last:
             continue
         picture = np.frombuffer(bytearray(data), np.uint8).reshape(h, w, 3)
+        if soft:
+            calm.dim(picture, keep[n - 1])
         put(picture, written(t), h / 1080)
         target.stdin.write(picture.tobytes())
     target.stdin.close()
@@ -302,4 +307,4 @@ if __name__ == "__main__":
     plain = [a for a in sys.argv[1:] if not a.startswith("--")]
     flag = dict(a[2:].split("=") for a in sys.argv[1:] if a.startswith("--"))
     compose(*plain, crf=int(flag.get("crf", 18)), preset=flag.get("preset", "slow"),
-            first=float(flag.get("from", 0)), last=float(flag.get("to", script.BEATS)))
+            first=float(flag.get("from", 0)), last=float(flag.get("to", script.BEATS)), soft=flag.get("calm") != "0")
