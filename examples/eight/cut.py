@@ -1,6 +1,6 @@
 """From scenes to a film.
 
-    cut.py draw   FOLDER [SCENE ...] [--size=1280x720] [--spp=4] [--every=1]
+    cut.py draw   FOLDER [SCENE ...] [--size=1280x720] [--spp=4] [--denoise=4] [--every=1]
     cut.py finish FOLDER SOUND.wav FILM.mp4 [--crf=18]
 
 `draw` leaves pieces of a few seconds and goes on where it was stopped;
@@ -57,7 +57,8 @@ def draw(folder, *scenes):
             ahead.pop(0).result()
             if i + 1 < len(todo):
                 ahead.append(next_.submit(describe, todo[i + 1]))
-            subprocess.run([EIGHT, "reel", path + ".bin", path + ".mkv", f"--fps={FPS}", "--size=" + option("size", "1280x720"), "--spp=" + option("spp", "4")], check=True)
+            subprocess.run([EIGHT, "reel", path + ".bin", path + ".mkv", f"--fps={FPS}", "--size=" + option("size", "1280x720"), "--spp=" + option("spp", "4"),
+                            "--denoise=" + option("denoise", "4")], check=True)
             os.remove(path + ".bin")
             os.remove(path + ".maps")
             sys.stdout.flush()

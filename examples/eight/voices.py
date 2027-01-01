@@ -4,10 +4,11 @@
     voices.py cast FOLDER [NAME ...]    every voice in every mood, many times
     voices.py judge FOLDER [NAME ...]   which of them sound like one person
     voices.py speak FOLDER [LINE ...]   every line of the script, several times
+    voices.py listen FOLDER [LINE ...]  what is to be heard in them (optional)
     voices.py choose FOLDER [LINE ...]  keeps the best, with its length and lips
 
 `cast` and `speak` need qwen-tts with its models VoiceDesign and Base in $QWEN,
-the others sherpa-onnx with Whisper and a speaker model in $EARS, and Praat.
+all others sherpa-onnx with Whisper and a speaker model in $EARS, and Praat.
 What `judge` prints helps to copy one recording of each name from FOLDER/cast
 to FOLDER/voice; the results of `choose` go to $WORK/voices.
 """
@@ -249,13 +250,29 @@ def same(a, b):
 
 
 def measure(path, text, voice):
+    """Listening takes time, so what was heard is kept next to the take."""
     x = trimmed(*load(path))
     sr = load(path)[1]
-    l = level(x, sr)
-    quiet = l < l.max() - 32
-    gap = max((len(q) for q in "".join("01"[int(v)] for v in quiet).split("0")), default=0) * 0.01
-    heard = hear(x, sr)
-    return dict(path=path, x=x, sr=sr, length=len(x) / sr, words=same(text, heard), heard=heard, like=float(who(x, sr) @ voice), tune=tune(x, sr), gap=gap)
+    kept = path[:-4] + ".json"
+    if not os.path.exists(kept) or os.path.getmtime(kept) < os.path.getmtime(path):
+        l = level(x, sr)
+        quiet = l < l.max() - 32
+        gap = max((len(q) for q in "".join("01"[int(v)] for v in quiet).split("0")), default=0) * 0.01
+        found = dict(heard=hear(x, sr), who=[round(float(v), 5) for v in who(x, sr)], tune=tune(x, sr), gap=gap)
+        json.dump(found, open(kept + ".part", "w"))
+        os.replace(kept + ".part", kept)
+    r = json.load(open(kept))
+    return dict(path=path, x=x, sr=sr, length=len(x) / sr, words=same(text, r["heard"]), heard=r["heard"], like=float(np.array(r["who"]) @ voice), tune=r["tune"], gap=r["gap"])
+
+
+def listen(folder, names):
+    """Listen to the takes there are so far; `choose` then need not do it."""
+    n = 0
+    for i, voice, mood, text in parts():
+        if not names or i.split("-")[0] in names:
+            like = who(*load(f"{folder}/voice/{voice}.wav"))
+            n += len([measure(p, text, like) for p in sorted(glob(f"{folder}/takes/{i}_*.wav"))])
+    print(n, "takes")
 
 
 def judge(folder, names):
@@ -346,4 +363,4 @@ def choose(folder, names):
 
 
 if __name__ == "__main__":
-    dict(cast=cast, judge=judge, speak=speak, choose=choose)[sys.argv[1]](sys.argv[2], sys.argv[3:])
+    dict(cast=cast, judge=judge, speak=speak, listen=listen, choose=choose)[sys.argv[1]](sys.argv[2], sys.argv[3:])
