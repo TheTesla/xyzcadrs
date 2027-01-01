@@ -137,7 +137,24 @@ def model(name):
     logging.disable(logging.WARNING)
     from qwen_tts import Qwen3TTSModel
     torch.set_num_threads(int(os.environ.get("THREADS", 4)))
-    return torch, Qwen3TTSModel.from_pretrained(f"{QWEN}/{name}", device_map="cpu", dtype=torch.bfloat16, attn_implementation="sdpa")
+    m = Qwen3TTSModel.from_pretrained(f"{QWEN}/{name}", device_map="cpu", dtype=torch.bfloat16, attn_implementation="sdpa")
+    whole = m.model.speech_tokenizer.decode
+
+    def decode(codes):
+        """From codes to sound, one take after the other: all at once they need
+        more than ten gigabytes. Of the recording that goes before only the
+        last four seconds are made, the rest stays silent; it is cut off anyway."""
+        waves, t = [], time.time()
+        for i, c in enumerate(codes):
+            c = c["audio_codes"]
+            skip = max(0, m.before[i] - 50) if m.before else 0
+            (x,), sr = whole([{"audio_codes": c[skip:]}])
+            waves.append(np.concatenate([np.zeros(skip * len(x) // (len(c) - skip), x.dtype), x]))
+        print(f"   sound: {time.time() - t:.0f} s", flush=True)
+        return waves, sr
+    m.before = None
+    m.model.speech_tokenizer.decode = decode
+    return torch, m
 
 
 def batches(jobs, work, room=4200):
@@ -190,7 +207,12 @@ def speak(folder, names, takes=3):
         return made[voice, mood]
     jobs = [(f"{folder}/takes/{i}_{k}.wav", text, voice, mood) for i, voice, mood, text in parts() if not names or i.split("-")[0] in names
             for k in range(takes + 2 * (len(text) < 16))]
-    batches(jobs, lambda p, n: m.generate_voice_clone(text=[j[1] for j in p], language=["German"] * len(p), voice_clone_prompt=[prompt(*j[2:]) for j in p], max_new_tokens=n))
+
+    def work(part, most):
+        prompts = [prompt(*j[2:]) for j in part]
+        m.before = [len(p.ref_code) for p in prompts]
+        return m.generate_voice_clone(text=[j[1] for j in part], language=["German"] * len(part), voice_clone_prompt=prompts, max_new_tokens=most)
+    batches(jobs, work)
 
 
 # --------------------------------------------------------------- listening
