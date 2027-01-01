@@ -190,7 +190,7 @@ def cast(folder, names, takes=10):
 # when it is spoken, and is cut off afterwards.
 AFTER = {"b9": "Es sind Echsen.", "b13": "Immer die Banken.", "b14": "Sie meinen Bänke.", "b30": "Lassen Sie ihn stehen, Frau Blum. Bitte.",
          "b32": "Einer muss ja anfangen.", "b38": "Hier wohnt Ruth Blum.", "b42": "Ja, das stimmt.", "b43": "Was meinst du damit?", "a3": "Was soll das heißen?",
-         "te-tom": "Er macht das immer.", "te-emil": "Er macht das immer."}
+         "te-tom": "Er macht das immer.", "te-emil": "Er macht das immer.", "m1": "Haben wir genug Chips für alle?"}
 # Moods that still sound like somebody else: these lines are spoken both ways.
 TURNED = {"broemmel_firm", "broemmel_typing", "emil_tense", "mia_sad", "tom_serious"}
 

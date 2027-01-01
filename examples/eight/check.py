@@ -1,6 +1,7 @@
 """Looks at every pose of the film: do knees bend forwards, do feet stand
 still while they carry somebody, do hands reach what they hold, does nobody
-jump, and is nobody inside somebody else?
+jump, is nobody inside somebody else, and does nobody stand in the way of
+the camera?
 
     check.py [SCENE ...]
 """
@@ -11,7 +12,7 @@ import numpy as np
 
 import film
 from kit import Picture, turn
-from stage import Actor
+from stage import CLOCK, Actor, E, S
 
 
 def seen(shot, actor, t):
@@ -27,6 +28,44 @@ def bones(actor, t):
                 hands=[arm[3].copy() for arm in q.arms], elbows=[arm[2].copy() for arm in q.arms], wish=[None if h is None else q.root.at(*h) for h in (p.left, p.right)],
                 hips=[leg[1].copy() for leg in q.legs], knees=[leg[2].copy() for leg in q.legs], feet=[leg[3].copy() for leg in q.legs],
                 ankle=q.body.foot, thick=q.body.thick, turned=q.head.r.copy())
+
+
+def gap(p, q, a, b):
+    """Distance between the lines p..q and a..b."""
+    u, v, w = q - p, b - a, p - a
+    s = np.linspace(0, 1, 41)[:, None]
+    x = w + s * u
+    k = np.clip(x @ v / max(v @ v, 1e-9), 0, 1)[:, None]
+    return np.linalg.norm(x - k * v, axis=1).min()
+
+
+def in_the_way(b, p, q):
+    """How near a puppet comes to the line p..q; below zero it is hit."""
+    trunk = 0.15 * b["thick"]
+    return min([gap(p, q, b["head"], b["head"]) - float(b["size"].mean()),
+                gap(p, q, b["waist"], b["neck"]) - trunk] +
+               [gap(p, q, b["elbows"][i], b["hands"][i]) - 0.05 for i in (0, 1)] +
+               [gap(p, q, b["hips"][i], b["knees"][i]) - 0.08 for i in (0, 1)])
+
+
+def camera(scene, shot, now, t, say):
+    """Nobody is to stand in front of the lens, or between it and whoever speaks."""
+    if shot["camera"].fish:
+        return
+    eye = np.array(shot["camera"].eye.at(t), float)
+    for n, b in now.items():
+        d = in_the_way(b, eye, eye)
+        if d < 0.10:
+            say(n, "in front of the lens", t, 0.10 - d, shot)
+    for line in CLOCK.lines:
+        who = line.get("who")
+        if who not in now or not S(line["id"]) <= t <= E(line["id"]):
+            continue
+        for n, b in now.items():
+            if n != who:
+                d = in_the_way(b, eye, now[who]["head"])
+                if d < -0.03:
+                    say(n, f"hides {who}, who speaks", t, -d, shot)
 
 
 def look(name, scene, say):
@@ -84,6 +123,7 @@ def look(name, scene, say):
                     say(a.name, "head spins", t, angle, shot)
             if not a.tracks.get("left_foot") and min(f[1] - b["ankle"] for f in b["feet"]) > b["root"][1] + 0.05:
                 say(a.name, "floats", t, min(f[1] - b["ankle"] for f in b["feet"]), shot)
+        camera(scene, shot, now, t, say)
         names = list(now)
         for i, m in enumerate(names):
             for n in names[i + 1:]:

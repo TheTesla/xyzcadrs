@@ -418,7 +418,7 @@ def dark_():
     s.shot(t4, Camera((2.25, 1.26, 1.20), (1.00, 1.06, -0.30), 28, focus=(0.95, 1.3, -0.35), lens=0.006).to(t4 + 0.3, E("t4") - t4, eye=(2.02, 1.24, 0.92), zoom=30), "light", without=("emil", "broemmel", "ruth"))
     s.shot(e4, Camera((1.72, 1.42, 0.30), (1.02, 1.42, -0.9), 46, focus=(1.0, 1.5, -0.92), lens=0.007), "light", without=("tom", "mia"))
     s.shot(st, Camera((0.0, 6.3, 31), (0.0, 7.0, 0), 47).to(st, E("n13") - st, eye=(0.9, 7.2, 24), aim=(0.7, 7.3, 0)), "house")
-    s.shot(d, Camera((2.52, 1.05, 1.15), (1.92, 0.78, -0.3), 46, focus=(1.95, 0.85, -0.25), lens=0.008).to(d, 4.5, eye=(2.36, 1.00, 0.86)), "candle")
+    s.shot(d, Camera((2.52, 1.05, 1.15), (1.92, 0.78, -0.3), 46, focus=(1.95, 0.85, -0.25), lens=0.008).to(d, 4.5, eye=(2.36, 1.00, 0.86)), "candle", without=("ruth", "broemmel"))
     s.shot(g - 0.1, Camera((2.02, 1.24, 0.52), (2.06, 1.13, 1.54), 43, focus=(2.1, 1.0, 1.45), lens=0.007), "candle")
     s.shot(S("b31", -0.35), Camera((2.05, 1.36, -0.62), (2.06, 1.22, 1.5), 38, focus=(2.05, 1.2, 1.1), lens=0.005), "candle", without=("mia",))
     s.shot(S("b32", -0.45), Camera((2.36, 1.32, 0.30), (1.54, 1.27, 1.06), 52, focus=(1.46, 1.3, 1.05), lens=0.008), "candle", look=dict(exposure=0.8))
