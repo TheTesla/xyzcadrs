@@ -285,7 +285,7 @@ def compose(folder, sound, out, crf=18, preset="slow", first=0.0, last=script.BE
          "-map", "0:v", "-map", "1:a", "-c:v", "libx264", "-preset", preset, "-crf", str(crf), "-profile:v", "high",
          "-pix_fmt", "yuv420p", "-vf", "scale=out_color_matrix=bt709:out_range=tv", "-colorspace", "bt709",
          "-color_primaries", "bt709", "-color_trc", "bt709", "-x264-params", "aq-mode=3:aq-strength=0.9:deblock=-1,-1",
-         "-c:a", "aac", "-b:a", "256k", "-movflags", "+faststart", "-shortest", out], stdin=subprocess.PIPE)
+         "-c:a", "aac", "-b:a", "320k", "-af", "volume=-2.5dB", "-movflags", "+faststart", "-shortest", out], stdin=subprocess.PIPE)
     n, size = 0, w * h * 3
     while data := source.stdout.read(size):
         t = n / fps * script.BPM / 60

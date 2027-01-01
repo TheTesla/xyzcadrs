@@ -25,6 +25,7 @@ from scipy.ndimage import gaussian_filter, gaussian_filter1d, minimum_filter1d
 
 W, H, CELL = 160, 90, 10            # small pictures, and the cells of the map
 LIGHT, RED = 0.1, 20 / 320          # what makes a flash
+PURE = 0.8                          # the share of red in a strong red
 
 
 def small(path, fps=None):
@@ -42,11 +43,11 @@ def small(path, fps=None):
     return np.concatenate(out)
 
 
-def places(cells):
+def places(cells, pure=PURE):
     """Brightness and redness of every place of two by two cells."""
     p = (cells[:, 1:, 1:] + cells[:, :-1, 1:] + cells[:, 1:, :-1] + cells[:, :-1, :-1]) / 4
     r, g, b = p[..., 0], p[..., 1], p[..., 2]
-    red = np.where(r >= 0.8 * (r + g + b), np.maximum(0, r - g - b), 0)
+    red = np.where(r >= pure * (r + g + b), np.maximum(0, r - g - b), 0)
     return p @ np.array([0.2126, 0.7152, 0.0722], np.float32), red
 
 
@@ -109,13 +110,17 @@ def excess(cells, second):
 
 def calm(cells, second, rounds=24):
     """How much light each cell may keep, for every picture: 0 .. 1.
-    A little stricter than the rule, as text and compression come on top."""
+    A little stricter than the rule, as text and compression come on top:
+    they can turn a red that is not quite pure into one that is. So it has to
+    hold for every border between strong and weak red near the real one."""
     keep = np.ones(cells.shape[:3], np.float32)
     for n in range(rounds):
         now = cells * keep[..., None]
         less = np.ones_like(keep)
         found = 0
-        for y, step in zip(places(now), (0.85 * LIGHT, 0.85 * RED)):
+        plan = [(places(now)[0], 0.85 * LIGHT)]
+        plan += [(places(now, PURE + 0.01 * k)[1], 0.85 * RED) for k in range(-3, 4)]
+        for y, step in plan:
             for j, i in np.ndindex(y.shape[1:]):
                 for a, _, b, most in too_many(y[:, j, i], step, second):
                     part = np.minimum(1, most / np.maximum(y[a:b + 1, j, i], 1e-6))[:, None, None]
