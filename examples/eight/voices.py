@@ -140,16 +140,21 @@ def model(name):
     return torch, Qwen3TTSModel.from_pretrained(f"{QWEN}/{name}", device_map="cpu", dtype=torch.bfloat16, attn_implementation="sdpa")
 
 
-def batches(jobs, work, size=12):
-    """`jobs`: (path, text, ...); the longest ones first, alike ones together."""
+def batches(jobs, work, room=4200):
+    """`jobs`: (path, text, ...); the longest ones first, alike ones together.
+    `room`: how many steps of speech the memory holds at once."""
     jobs = sorted((j for j in jobs if not os.path.exists(j[0])), key=lambda j: -len(j[1]))
-    for a in range(0, len(jobs), size):
-        part, t = jobs[a:a + size], time.time()
+    done = 0
+    while done < len(jobs):
+        t = time.time()
         # Twelve and a half steps make a second: nobody needs more than these.
-        waves, sr = work(part, 40 + int(2.6 * len(part[0][1])))
+        most = 40 + int(2.6 * len(jobs[done][1]))
+        part = jobs[done:done + max(1, min(24, room // most))]
+        waves, sr = work(part, most)
         for j, x in zip(part, waves):
             wavfile.write(j[0], sr, (np.clip(x, -1, 1) * 32767).astype(np.int16))
-        print(f"{min(a + size, len(jobs))} of {len(jobs)}: {sum(map(len, waves)) / sr:.0f} s of speech in {time.time() - t:.0f} s", flush=True)
+        done += len(part)
+        print(f"{done} of {len(jobs)}: {sum(map(len, waves)) / sr:.0f} s of speech in {time.time() - t:.0f} s", flush=True)
 
 
 def cast(folder, names, takes=10):
@@ -161,19 +166,24 @@ def cast(folder, names, takes=10):
         for i, who in enumerate(CROWD):
             jobs += [(f"{folder}/cast/crowd_{i}{k}.wav", text, f"{who}, {SHOUTS[k % 2]}.") for k, text in enumerate(("Überraschung!", "Überraschung!", "Jaaa! Hurra!", "Bravo!"))]
         jobs += [(f"{folder}/cast/giggle_{k}.wav", "Hihihi! Hahaha!", M + " Giggling, laughing out loud, very amused.") for k in range(6)]
-    batches(jobs, lambda p, n: m.generate_voice_design(text=[j[1] for j in p], language=["German"] * len(p), instruct=[j[2] for j in p], max_new_tokens=n), 10)
+    batches(jobs, lambda p, n: m.generate_voice_design(text=[j[1] for j in p], language=["German"] * len(p), instruct=[j[2] for j in p], max_new_tokens=n), 3600)
 
 
-def speak(folder, names, takes=4):
+def speak(folder, names, takes=3):
     torch, m = model("Base")
     torch.manual_seed(8)
     os.makedirs(f"{folder}/takes", exist_ok=True)
     made = {}
 
     def prompt(voice, mood):
-        """How the mood sounds, in the voice of whom it belongs to."""
+        """First the person as usual, then in this mood: from the mood alone
+        it would become somebody else."""
         if (voice, mood) not in made:
-            p, q = (m.create_voice_clone_prompt(ref_audio=f"{folder}/voice/{n}.wav", ref_text=CAST[n][1])[0] for n in (mood, voice))
+            names = [voice] if mood == voice else [voice, mood]
+            sr = load(f"{folder}/voice/{voice}.wav")[1]
+            x = np.concatenate([np.r_[trimmed(*load(f"{folder}/voice/{n}.wav")), np.zeros(int(0.35 * sr))] for n in names])
+            p, q = (m.create_voice_clone_prompt(ref_audio=(y.astype(np.float32), sr), ref_text=text)[0]
+                    for y, text in ((x, " ".join(CAST[n][1] for n in names)), (load(f"{folder}/voice/{voice}.wav")[0], CAST[voice][1])))
             p = copy.copy(p)
             p.ref_spk_embedding = q.ref_spk_embedding
             made[voice, mood] = p
