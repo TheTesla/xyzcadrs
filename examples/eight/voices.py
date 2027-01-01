@@ -326,7 +326,7 @@ def choose(folder, names):
         voice = {"off": "broemmel", "all": "mia"}.get(LINES[i]["who"], LINES[i]["who"])
         xs = [r["x"] / np.sqrt((r["x"] ** 2).mean()) for r in rs]
         if i == "all1":                         # the neighbors, too, each a little late
-            xs += [x / np.sqrt((x ** 2).mean()) * 0.7 for x in (trimmed(*load(p)) for p in sorted(glob(f"{folder}/cast/crowd_[0-9][01].wav")))]
+            xs += [x / np.sqrt((x ** 2).mean()) * 0.7 for x in (trimmed(*load(p)) for p in sorted(glob(f"{folder}/cast/crowd_[0-9][01].wav"))) if 0.8 < len(x) / rate < 1.5]
         late = [0.0] + [0.02 + 0.13 * ((k * 0.618) % 1) for k in range(1, len(xs))]
         x = np.zeros(max(len(x) + int(d * rate) for x, d in zip(xs, late)))
         for y, d in zip(xs, late):
@@ -340,7 +340,8 @@ def choose(folder, names):
     for kind, pattern in (("cheer", "crowd_[0-9][23]"), ("giggle", "giggle_*")):
         for k, p in enumerate(sorted(glob(f"{folder}/cast/{pattern}.wav"))):
             x = trimmed(*load(p))
-            wavfile.write(f"{OUT}/{kind}{k}.wav", load(p)[1], (x / np.abs(x).max() * 16000).astype(np.int16))
+            if len(x) < 3 * rate:
+                wavfile.write(f"{OUT}/{kind}{k}.wav", rate, (x / np.abs(x).max() * 16000).astype(np.int16))
     print(f"{len(found['lengths'])} of {len(LINES)} lines, {sum(found['lengths'].values()):.0f} s of speech")
 
 
