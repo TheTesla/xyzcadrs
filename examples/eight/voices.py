@@ -8,7 +8,7 @@
     voices.py choose FOLDER [LINE ...]  keeps the best, with its length and lips
 
 `cast` and `speak` need qwen-tts with its models VoiceDesign and Base in $QWEN,
-all others sherpa-onnx with Whisper and a speaker model in $EARS, and Praat.
+all others sherpa-onnx with Canary or Whisper and a speaker model in $EARS, and Praat.
 What `judge` prints helps to copy one recording of each name from FOLDER/cast
 to FOLDER/voice; the results of `choose` go to $WORK/voices.
 """
@@ -196,8 +196,14 @@ def hear(x, sr):
     """What a speech recogniser understands."""
     import sherpa_onnx as so
     if "words" not in _ears:
-        d = glob(f"{EARS}/**/*encoder.int8.onnx", recursive=True)[0].replace("encoder.int8.onnx", "")
-        _ears["words"] = so.OfflineRecognizer.from_whisper(encoder=d + "encoder.int8.onnx", decoder=d + "decoder.int8.onnx", tokens=d + "tokens.txt", language="de", task="transcribe", num_threads=2)
+        # Canary understands German as well as Whisper does, and is much faster.
+        d, n = glob(f"{EARS}/**/*canary*/encoder.int8.onnx", recursive=True), int(os.environ.get("THREADS", 2))
+        if d:
+            d = os.path.dirname(d[0])
+            _ears["words"] = so.OfflineRecognizer.from_nemo_canary(encoder=d + "/encoder.int8.onnx", decoder=d + "/decoder.int8.onnx", tokens=d + "/tokens.txt", src_lang="de", tgt_lang="de", num_threads=n)
+        else:
+            d = glob(f"{EARS}/**/*encoder.int8.onnx", recursive=True)[0].replace("encoder.int8.onnx", "")
+            _ears["words"] = so.OfflineRecognizer.from_whisper(encoder=d + "encoder.int8.onnx", decoder=d + "decoder.int8.onnx", tokens=d + "tokens.txt", language="de", task="transcribe", num_threads=n)
     s = _ears["words"].create_stream()
     s.accept_waveform(sr, np.pad(x, sr // 4).astype(np.float32))
     _ears["words"].decode_stream(s)
@@ -249,6 +255,17 @@ def same(a, b):
     return difflib.SequenceMatcher(None, a, b).ratio()
 
 
+def spoken(x, sr, pause=0.3):
+    """The pieces between the pauses."""
+    l, n, out, a, still = level(x, sr), int(0.01 * sr), [], 0, 0
+    for i, q in enumerate(l < l.max() - 32):
+        still = still + 1 if q else 0
+        if still == int(pause * 100) and i * n - a > 0.5 * sr:
+            out.append(x[a:(i - still // 2) * n])
+            a = (i - still // 2) * n
+    return out + [x[a:]]
+
+
 def measure(path, text, voice):
     """Listening takes time, so what was heard is kept next to the take."""
     x = trimmed(*load(path))
@@ -258,7 +275,12 @@ def measure(path, text, voice):
         l = level(x, sr)
         quiet = l < l.max() - 32
         gap = max((len(q) for q in "".join("01"[int(v)] for v in quiet).split("0")), default=0) * 0.01
-        found = dict(heard=hear(x, sr), who=[round(float(v), 5) for v in who(x, sr)], tune=tune(x, sr), gap=gap)
+        heard = hear(x, sr)
+        if same(text, heard) < 0.95:
+            # It likes to stop listening after a pause: once more, piece by piece.
+            again = " ".join(hear(y, sr) for y in spoken(x, sr))
+            heard = max(heard, again, key=lambda h: same(text, h))
+        found = dict(heard=heard, who=[round(float(v), 5) for v in who(x, sr)], tune=tune(x, sr), gap=gap)
         json.dump(found, open(kept + ".part", "w"))
         os.replace(kept + ".part", kept)
     r = json.load(open(kept))

@@ -98,7 +98,7 @@ def finish(folder, sound, out):
          "-vf", "scale=out_color_matrix=bt709", "-c:v", "libx264", "-preset", "slow", "-tune", "animation", "-crf", option("crf", "18"), "-pix_fmt", "yuv420p",
          "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-c:a", "aac", "-b:a", "192k", "-c:s", "mov_text",
          "-metadata:s:a:0", "language=deu", "-metadata:s:s:0", "language=deu", "-metadata:s:s:0", "title=Deutsch", "-metadata:s:s:1", "language=eng", "-metadata:s:s:1", "title=English",
-         "-disposition:s:0", "0", "-disposition:s:1", "0", "-movflags", "+faststart", "-shortest", out], stdin=subprocess.PIPE)
+         "-disposition:s:0", "0", "-disposition:s:1", "0", "-movflags", "+faststart", "-t", f"{parts[-1][2] / FPS:.3f}", out], stdin=subprocess.PIPE)
     k = 0
     for name, a, b in parts:
         n = 0
