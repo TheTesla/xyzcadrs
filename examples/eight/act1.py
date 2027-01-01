@@ -1,6 +1,5 @@
 """Act one: a man watches the house."""
 
-import maps
 import props
 from play import *
 
@@ -30,7 +29,6 @@ def street_():
     s.actor("tran", NEIGHBOURS["tran"](), inside("tran", 0.1), -20, **std).also.append(sway(0.3, 0.2, 1))
     s.actor("schulze", NEIGHBOURS["schulze"](), inside("schulze", -0.2), 20, **std).also.append(sway(0.3, 0.22, 3))
     s.actor("amara", NEIGHBOURS["amara"](), inside("amara", 0.15), -25, **std).also.append(sway(0.3, 0.28, 4))
-    people = [q.name for q in s.actors]
     h = Broemmel()
     me = s.actor("spy", h, (-2.03, 0, 1.285), 0, lids=0.12, brows=(0.1, 0.75), smile=-0.35, hip=0.598, see=(-2.0, 1.25, 6))
     n4 = S("n4")
@@ -82,8 +80,6 @@ def slats(pic, gap, x=-2.05, y=1.52, z=1.60, w=1.28, h=1.25, tilt=68, at=0.02, e
 def room_():
     s = Scene("room")
     photos = photographs()
-    wide = Track(25.0)
-    shut = M("n9", 0.90)
     s.sets["noir"] = lambda pic: (room_b(pic, photos, blinds=25, monitor=False), noir(pic))
     s.sets["dim"] = lambda pic: (room_b(pic, photos, blinds=8, monitor=False, lamp=False), noir(pic, 0.8, 1.6))
 
@@ -186,7 +182,6 @@ def wall_():
 
     def oven(pic):
         room_r(pic, walls=("back", "left"), moon=False, oven=False, benches=False, table=False, stand=False)
-        o = (3.10, 0.45, -0.62)
         for a, b in (((3.10, 0.24, -0.86), (3.68, 0.26, -0.38)), ((3.10, 0.62, -0.86), (3.68, 0.64, -0.38)), ((3.10, 0.24, -0.88), (3.68, 0.64, -0.86)),
                      ((3.10, 0.24, -0.38), (3.68, 0.64, -0.36)), ((3.66, 0.24, -0.88), (3.70, 0.64, -0.36))):
             box(pic, a, b, "iron")

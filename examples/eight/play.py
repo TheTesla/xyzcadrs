@@ -72,7 +72,6 @@ TYPE = dict(left_way=(-0.2, -0.45, 1), right_way=(0.2, -0.45, 1), left_palm=(0, 
 def typing(scene, who, text, t0, t1, seed=1, loud=1.0, slow=True):
     """Two fingers hunt for the keys; each stroke lands on a picture.
     Returns what has been written at a time."""
-    n = len(text)
     r = random.Random(seed)
     w = [0.35 + r.random() + (0.9 if c in " .!," else 0) for c in text]
     total, at, times = sum(w), 0.0, []

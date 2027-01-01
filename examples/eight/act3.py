@@ -1,6 +1,5 @@
 """Act three: someone has to begin."""
 
-import maps
 import props
 import script
 from play import *
@@ -800,7 +799,7 @@ def eighth_():
     s.sound(snap(e1 + 0.35), "enter", 1.2)
     b.score(s0 + 0.2, 0.3, see=(-2.1, 0.78, 0.0)).score(s1 - 0.2, 0.3, see=(-2.5, 1.02, 0.1)).score(s1 + 0.1, 0.3, see=(-2.1, 0.78, 0.0))
     b.score(e1 + 0.4, 0.3, see=(-2.5, 1.02, 0.1), smile=0.7, head=(0, -4, 0), brows=(0.5, 0))
-    log = (("Adlerblick", "Wir kommen. Denen zeigen wir es."), ("Wahrheitsritter", "Ich bringe Steine mit."))
+    log = (("Wahrheitsritter", "Ich bringe Steine mit."), ("Adlerblick", "Sind gleich da. Danke für die Adresse."))
     log2 = log + (("Brömmel", words[0] + " " + words[1]),)
     dead = S("plug", 0.85)
 
@@ -884,7 +883,6 @@ def eighth_():
     s.shot(e1 + 0.2, Camera((-1.24, 1.38, 1.02), (-2.06, 1.24, -0.38), 50, focus=(x, 1.3, z + 0.2), lens=0.009), "desk")
     s.shot(S("plug"), Camera((-0.36, 0.52, 0.78), (0.035, 0.28, 0.03), 52, focus=(0, 0.30, 0.04), lens=0.006), "socket")
     wx, wy, _ = WINDOWS["broemmel"]
-    near = ("ruth", "mia", "tom", "emil", "paula", "mr_yildiz", "mrs_yildiz", "tran", "schulze", "amara")
     c = s.shot(n - 0.1, Camera((wx - 0.5, wy - 0.45, 5.6), (wx, wy - 0.05, 0), 58, focus=(wx, wy, -0.3), lens=0.008), "house")
     c.to(n, t1 - n, eye=(wx - 0.3, wy - 0.25, 3.9))
     c.to(h + 0.15, 7.2, eye=(0.4, 6.4, 29), aim=(0.0, 6.9, 0), zoom=41)

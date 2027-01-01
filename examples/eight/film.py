@@ -10,8 +10,6 @@ import os
 import subprocess
 import sys
 
-from PIL import Image
-
 import act1
 import act2
 import act3

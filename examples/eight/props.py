@@ -3,9 +3,8 @@
 import math
 import random
 
-import maps
 from kit import *
-from sets import box, picture, sheet, stuff
+from sets import box, stuff
 
 stuff("tube", a="#1a1a1d", rough=0.45)
 stuff("torch", a="#2a2c30", rough=0.35, f0=0.05)

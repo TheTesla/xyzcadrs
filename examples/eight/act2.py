@@ -258,7 +258,6 @@ def ruth_():
     # Cuts.
     hers = lambda z=52, **o: Camera((1.62, 1.28, 1.42), (2.58, 1.12, -0.42), z, focus=(2.66, 1.2, -0.42), lens=0.009, **o)
     his = lambda z=52, **o: Camera((2.46, 1.30, -0.98), (1.18, 1.22, 0.50), z, focus=(1.14, 1.3, 0.5), lens=0.009, **o)
-    both = lambda: Camera((1.92, 1.42, 1.50), (1.96, 1.18, -0.6), 25, lens=0.003)
     s.shot(s.start, his(44), "light")
     s.shot(S("r5", -0.1), hers(40), "light")
     s.shot(S("b20", -0.1), his(50), "light")
@@ -317,7 +316,6 @@ def dark_():
         q.score(-1e8, 0, see=b)
     b.score(-1e8, 0, see=m)
     r.score(-1e8, 0, see=m)
-    done = [False]
     e.hold(lambda pic, w, t: cake(pic, (w.palm("left").at(0, 0.05, 0) + w.palm("right").at(0, 0.05, 0)) / 2 + (0, 0.030, 0), 8, False), -1e9, S("e3", -0.3))
     m.walk(a + 0.02, a + 0.92, (1.18, -0.62), step=0.40, yaw=30, lift=0.10)
     m.score(a + 0.05, 0.25, left=(0.22, 0.98, 0.04), right=(-0.22, 0.98, 0.04), left_way=(0.2, 1, 0), right_way=(-0.2, 1, 0), left_fist=0, right_fist=0)
@@ -399,7 +397,6 @@ def dark_():
     b.score(E("m5", 0.4), 0.8, see=(2.05, 1.1, 1.54), lids=0.25)
     # Her hands, and his.
     g = S("reach")
-    foot = (WINDOW_R[0], WINDOW_R[1] - 0.625, 1.54)
     r.score(g - 0.3, 0.6, see=(2.05, 1.1, 1.54), lids=0.5)
     r.score(g + 0.3, 0.9, right=("world", 2.19, 0.985, 1.42), right_way=(-0.75, 0.15, 0.5), right_palm=(0.2, 1, -0.5), right_fist=0.35, lean=10)
     b.score(S("b30", -0.75), 0.55, right=("world", 2.05, 1.04, 1.36), right_way=(0.9, 0.0, 0.35), right_palm=(0, 1, -0.2), right_fist=0.25, lean=16, lids=0.1, brows=(0.6, -0.3), smile=-0.1)

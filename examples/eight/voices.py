@@ -155,8 +155,8 @@ def cast(folder, names, takes=10):
     torch, m = model("VoiceDesign")
     torch.manual_seed(8)
     os.makedirs(f"{folder}/cast", exist_ok=True)
-    jobs = [(f"{folder}/cast/{n}_{k:02d}.wav", CAST[n][1], CAST[n][0]) for n in (names or CAST) for k in range(takes)]
-    if not names:
+    jobs = [(f"{folder}/cast/{n}_{k:02d}.wav", CAST[n][1], CAST[n][0]) for n in (names or CAST) if n in CAST for k in range(takes)]
+    if not names or "crowd" in names:
         for i, who in enumerate(CROWD):
             jobs += [(f"{folder}/cast/crowd_{i}{k}.wav", text, f"{who}, {SHOUTS[k % 2]}.") for k, text in enumerate(("Überraschung!", "Überraschung!", "Jaaa! Hurra!", "Bravo!"))]
         jobs += [(f"{folder}/cast/giggle_{k}.wav", "Hihihi! Hahaha!", M + " Giggling, laughing out loud, very amused.") for k in range(6)]

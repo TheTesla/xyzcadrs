@@ -4,8 +4,6 @@ house from outside. The street is towards +z."""
 import math
 import random
 
-from PIL import Image
-
 import maps
 from kit import *
 
