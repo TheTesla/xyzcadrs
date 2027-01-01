@@ -52,8 +52,10 @@ def beat(name, seconds):
 scene("street")
 beat("snow", 4.5)
 say("n1", "off", "Es gibt Nächte, da schläft die ganze Stadt.", "There are nights when the whole city sleeps.",
-    "quiet, mysterious, like a detective in an old black-and-white film", 0.5)
-say("n2", "off", "Und einer passt auf.", "And one man keeps watch.", "quiet, mysterious, full of himself", 1.0)
+    "quiet, mysterious, like a detective in an old black-and-white film", 0.5,
+    read="Es gibt Nächte ... da schläft die ganze Stadt.")
+say("n2", "off", "Und einer passt auf.", "And one man keeps watch.", "quiet, mysterious, full of himself", 1.0,
+    read="Und einer ... passt auf.")
 say("n3", "off", "Mein Name ist Brömmel. Herbert Brömmel. Haus Nummer acht, zweiter Stock links.",
     "The name is Brömmel. Herbert Brömmel. Number eight, second floor, left.",
     "self-important, dry, slow, like a private detective introducing himself", 0.6)
@@ -84,7 +86,8 @@ say("n9", "off", "Die eine stellt einen Leuchter ins Fenster, die anderen einen 
     "One of them puts a candlestick in the window, the others a rainbow. Does everything have to be on show?",
     "grumbling, disapproving", 0.6)
 say("n10", "off", "Und seit einer Woche stecken die alle unter einer Decke.",
-    "And for a week now they have all been in it together.", "dark, conspiratorial", 0.5)
+    "And for a week now they have all been in it together.", "dark, conspiratorial", 0.5,
+    read="Und seit einer Woche ... stecken die alle ... unter einer Decke.")
 say("b2", "broemmel", "Das ist kein Zufall, Kommissar.", "That's no coincidence, Inspector.",
     "whispering to his cat, deadly serious", 0.3)
 beat("yawn", 1.9)

@@ -375,11 +375,33 @@ def music(folder, speaking):
     return x * np.interp(np.arange(N) / SR, at, 10 ** (k / 20)).astype(np.float32)
 
 
+def give_way(parts, room=11.0, but=("all1", "m3")):
+    """Where a voice is less than `room` decibels above everything else, music
+    and noises step back. Shouts may drown."""
+    level = lambda x: 10 * math.log10(float((x ** 2).mean()) + 1e-12)
+    voice = band(parts["voices"], 200, 5000, 2)
+    rest = band(sum(x for k, x in parts.items() if k != "voices"), 200, 5000, 2)
+    less = np.zeros(N * 100 // SR + 1)
+    for line in CLOCK.lines:
+        t0, t1 = S(line["id"]), E(line["id"])
+        a, b = round(t0 * SR), round(t1 * SR)
+        need = room - (level(voice[:, a:b]) - level(rest[:, a:b]))
+        if need > 0 and line["id"] not in but:
+            a, b = max(0, round(t0 * 100) - 15), round(t1 * 100) + 15
+            less[a:b] = np.maximum(less[a:b], need)
+    w = np.hanning(31)
+    less = np.convolve(less, w / w.sum(), "same")
+    gain = np.interp(np.arange(N) / SR, np.arange(len(less)) / 100, 10 ** (-less / 20)).astype(np.float32)
+    parts["music"] = parts["music"] * gain
+    parts["noises"] = parts["noises"] * gain
+
+
 # --------------------------------------------------------------------------
 def main(folder, out):
     cut = Cut()
     said, speaking = voices(cut)
     parts = dict(voices=said, noises=effects(cut), air=silence(cut) + murmur(cut), music=music(folder, speaking))
+    give_way(parts)
     x = sum(parts.values())
     x = high(x, 28, 1)
     gain = FILM - loudness(x)

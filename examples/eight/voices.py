@@ -186,34 +186,54 @@ def cast(folder, names, takes=10):
     batches(jobs, lambda p, n: m.generate_voice_design(text=[j[1] for j in p], language=["German"] * len(p), instruct=[j[2] for j in p], max_new_tokens=n), 3600)
 
 
+# A single word is over before it has begun. So another sentence follows it
+# when it is spoken, and is cut off afterwards.
+AFTER = {"b9": "Es sind Echsen.", "b13": "Immer die Banken.", "b14": "Sie meinen Bänke.", "b30": "Lassen Sie ihn stehen, Frau Blum. Bitte.",
+         "b32": "Einer muss ja anfangen.", "b38": "Hier wohnt Ruth Blum.", "b42": "Ja, das stimmt.", "b43": "Was meinst du damit?", "a3": "Was soll das heißen?",
+         "te-tom": "Er macht das immer.", "te-emil": "Er macht das immer."}
+# Moods that still sound like somebody else: these lines are spoken both ways.
+TURNED = {"broemmel_firm", "broemmel_typing", "emil_tense", "mia_sad", "tom_serious"}
+
+
 def speak(folder, names, takes=3):
     torch, m = model("Base")
     torch.manual_seed(8)
     os.makedirs(f"{folder}/takes", exist_ok=True)
     made = {}
 
-    def prompt(voice, mood):
+    def prompt(voice, mood, turned):
         """First the person as usual, then in this mood: from the mood alone
-        it would become somebody else."""
-        if (voice, mood) not in made:
+        it would become somebody else. Turned round it is more the person and
+        less the mood."""
+        if (voice, mood, turned) not in made:
             # The narrator's own recording is a person apart. Talking quietly
             # to himself, he is both the narrator and Broemmel.
             names = [voice] if mood == voice else [voice, {"broemmel_narrator": "broemmel_puzzled"}.get(mood, mood)]
+            names = names[::-1] if turned else names
             sr = load(f"{folder}/voice/{voice}.wav")[1]
             x = np.concatenate([np.r_[trimmed(*load(f"{folder}/voice/{n}.wav")), np.zeros(int(0.35 * sr))] for n in names])
             p, q = (m.create_voice_clone_prompt(ref_audio=(y.astype(np.float32), sr), ref_text=text)[0]
                     for y, text in ((x, " ".join(CAST[n][1] for n in names)), (load(f"{folder}/voice/{voice}.wav")[0], CAST[voice][1])))
             p = copy.copy(p)
             p.ref_spk_embedding = q.ref_spk_embedding
-            made[voice, mood] = p
-        return made[voice, mood]
-    jobs = [(f"{folder}/takes/{i}_{k}.wav", text, voice, mood) for i, voice, mood, text in parts() if not names or i.split("-")[0] in names
-            for k in range(takes + 2 * (len(text) < 16))]
+            made[voice, mood, turned] = p
+        return made[voice, mood, turned]
+    jobs = []
+    for i, voice, mood, text in parts():
+        if names and i.split("-")[0] not in names:
+            continue
+        both = mood in TURNED
+        if i in AFTER:
+            ways = [(30 + k, both and k >= takes) for k in range(2 * takes)]
+        else:
+            ways = [(k, False) for k in range(takes + 2 * (len(text) < 16))] + [(20 + k, True) for k in range(takes * both)]
+        jobs += [(f"{folder}/takes/{i}_{k}.wav", f"{text} {AFTER.get(i, '')}".strip(), voice, mood, turned) for k, turned in ways]
 
     def work(part, most):
         prompts = [prompt(*j[2:]) for j in part]
         m.before = [len(p.ref_code) for p in prompts]
-        return m.generate_voice_clone(text=[j[1] for j in part], language=["German"] * len(part), voice_clone_prompt=prompts, max_new_tokens=most)
+        waves, sr = m.generate_voice_clone(text=[j[1] for j in part], language=["German"] * len(part), voice_clone_prompt=prompts, max_new_tokens=most)
+        return [first(x, sr) if os.path.basename(j[0]).split("_")[0] in AFTER else x for j, x in zip(part, waves)], sr
     batches(jobs, work)
 
 
@@ -287,6 +307,17 @@ def same(a, b):
     """How much of a text was understood."""
     a, b = (re.sub(r"[^a-z0-9äöüß]", "", s.lower()) for s in (a, b))
     return difflib.SequenceMatcher(None, a, b).ratio()
+
+
+def first(x, sr):
+    """What is said before the first pause."""
+    l, n = level(x, sr), int(0.01 * sr)
+    quiet, still = l < l.max() - 30, 0
+    for i in range(int(np.argmin(quiet)) + 20, len(l)):
+        still = still + 1 if quiet[i] else 0
+        if still == 13:
+            return x[:i * n]
+    return x
 
 
 def spoken(x, sr, pause=0.3):
