@@ -2,6 +2,7 @@
 
 import maps
 import props
+import script
 from play import *
 
 STEP = (0.0, 0.42, 0.22)                    # in front of the door
@@ -239,12 +240,14 @@ def lights_():
     s = Scene("lights")
     w = S("windows")
     on = {n: Track(0.0) for n in ("ruth", "mia", "paula", "yildiz", "tran", "schulze", "amara")}
-    at = dict(ruth=0.75, mia=3.1, paula=4.75, yildiz=6.15, tran=7.45, schulze=8.65, amara=10.25)
-    for i, (n, t) in enumerate(at.items()):
-        on[n].to(w + t, 1.0, 0.10)
-        s.sound(w + t, "switch", 0.9).sound(w + t, "tone", 1.0, n=i)
+    # A tune of eight notes goes round and round. Every window adds the next
+    # of them, when its turn comes.
+    T = {n: w + 0.75 + script.LOOP * (i + (i > 0) + i / 8) for i, n in enumerate(on)}
+    for i, (n, t) in enumerate(T.items()):
+        on[n].to(t, 1.0, 0.10)
+        s.sound(t, "switch", 0.9).sound(t, "tone", 1.0, n=i)
     flood = Track(0.0)
-    flood.to(w + 11.5, 1.0, 3.2)
+    flood.to(w + 13.5, 1.0, 3.4)
     s.sets["house"] = lambda pic: None
 
     def back(pic):
@@ -262,43 +265,43 @@ def lights_():
         v.score(-1e8, 0, see=b)
     warm(s, b, -1e9, 1, his_hands)
     warm(s, b, -1e9, 1, his_chest)
-    warm(s, b, w + 12.0, 1.5, his_cheeks, share=0.8)
+    warm(s, b, w + 14.2, 1.5, his_cheeks, share=0.8)
     # They look up, and take a step back.
     up = lambda n: (WINDOWS[n][0], WINDOWS[n][1], 0.0)
     for v, d in ((ad, 0.0), (ri, 0.1), (fa, 0.2)):
-        v.score(w + 0.85 + d, 0.3, see=up("ruth")).score(w + 3.3 + d, 0.3, see=up("mia"))
-        v.score(w + 11.2, 0, see=up("amara")).score(w + 12.2 + d, 0.8, see=up("paula")).score(w + 13.5 + d, 0.8, see=up("yildiz"))
-    ad.walk(w + 11.9, w + 13.3, (0.05, 2.95), step=0.36, yaw=180, back=True)
-    b.score(w + 1.0, 0.4, see=(1.2, 0.6, 2.4)).score(w + 12.2, 0.8, see=(0.5, 1.0, 4.0), smile=0.2)
+        v.score(T["ruth"] + 0.1 + d, 0.3, see=up("ruth")).score(T["mia"] + 0.2 + d, 0.3, see=up("mia"))
+        v.score(w + 13.2, 0, see=up("amara")).score(w + 14.4 + d, 0.8, see=up("paula")).score(w + 15.8 + d, 0.8, see=up("yildiz"))
+    ad.walk(w + 14.0, w + 15.4, (0.05, 2.95), step=0.36, yaw=180, back=True)
+    b.score(w + 1.0, 0.4, see=(1.2, 0.6, 2.4)).score(w + 14.3, 0.8, see=(0.5, 1.0, 4.0), smile=0.2)
     q = people(s)
     # Each in their own way.
     akimbo(q["ruth"], w - 1, 0)
-    q["ruth"].score(w - 1, 0, smile=-0.35, brows=(0.0, 0.6), lids=0.3).score(w + 2.0, 0.25, head=(0, 7, 0)).score(w + 2.3, 0.3, head=(0, -2, 0))
+    q["ruth"].score(w - 1, 0, smile=-0.35, brows=(0.0, 0.6), lids=0.3).score(w + 2.3, 0.25, head=(0, 7, 0)).score(w + 2.6, 0.3, head=(0, -2, 0))
     m = q["mia"]
     m.score(w - 1, 0, smile=-0.2, brows=(0.1, 0.5), left=(0.05, 0.66, 0.24), left_way=(-0.6, 0.2, 1))
-    m.score(w + 3.45, 0.25, left=(0.19, 0.80, 0.19), right=(-0.19, 0.80, 0.19), left_way=(-0.1, 0.6, 0.8), right_way=(0.1, 0.6, 0.8), left_fist=0.55, right_fist=0.55, left_palm=(0, 1, -0.6), right_palm=(0, 1, -0.6),
-            open=0.9, brows=(0, 1.0)).score(w + 4.1, 0.3, open=0.0)
+    m.score(T["mia"] + 0.35, 0.25, left=(0.19, 0.80, 0.19), right=(-0.19, 0.80, 0.19), left_way=(-0.1, 0.6, 0.8), right_way=(0.1, 0.6, 0.8), left_fist=0.55, right_fist=0.55, left_palm=(0, 1, -0.6), right_palm=(0, 1, -0.6),
+            open=0.9, brows=(0, 1.0)).score(T["mia"] + 1.0, 0.3, open=0.0)
     crossed(q["tom"], w - 1, 0)
     q["tom"].score(w - 1, 0, brows=(0, 0.8), smile=-0.4, lids=0.25)
     q["emil"].score(w - 1, 0, right=("world", *(np.array(inside("mia", 0.07, -0.44, 1.02, 0.84)) + (0, 0.60, 0))), right_way=(-1, -0.2, 0.2), right_palm=(0, 1, 0), brows=(0.2, 0.4), smile=-0.25)
     p = q["paula"]
     p.score(w - 1, 0, lids=1.0, smile=0.6, see=(1.95, 11.0, 3.0))
-    p.also.append(lambda pose, t: sway(1.2, 2.0)(pose, t) if t < w + 4.9 else None)
-    p.score(w + 4.95, 0.2, lids=0.0, smile=-0.1, brows=(0.9, -0.1), see=(0, 1.5, 4)).score(w + 5.25, 0.35, right=(-0.27, 1.43, 0.08), right_way=(0.25, 1, 0.1), right_palm=(-1, 0, 0), brows=(0, 0.7), lids=0.25, smile=-0.4)
+    p.also.append(lambda pose, t: sway(1.2, 2.0)(pose, t) if t < T["paula"] + 0.15 else None)
+    p.score(T["paula"] + 0.2, 0.2, lids=0.0, smile=-0.1, brows=(0.9, -0.1), see=(0, 1.5, 4)).score(T["paula"] + 0.55, 0.35, right=(-0.27, 1.43, 0.08), right_way=(0.25, 1, 0.1), right_palm=(-1, 0, 0), brows=(0, 0.7), lids=0.25, smile=-0.4)
     y = q["mr_yildiz"]
     y.score(w - 1, 0, right=(-0.10, 1.08, 0.30), right_way=(0.5, 0.5, 0.8), right_palm=(-1, 0, 0), right_fist=0.55, brows=(0, 0.4), smile=-0.2)
-    y.score(w + 6.35, 0.35, right=(-0.03, 1.28, 0.25), head=(0, -6, 0)).score(w + 6.95, 0.3, right=(-0.10, 1.08, 0.30), head=(0, 2, 0))
+    y.score(T["yildiz"] + 0.2, 0.35, right=(-0.03, 1.28, 0.25), head=(0, -6, 0)).score(T["yildiz"] + 0.85, 0.3, right=(-0.10, 1.08, 0.30), head=(0, 2, 0))
     y.hold(lambda pic, a, t: props.glass_of_tea(pic, a.puppet, a.palm("right")))
     akimbo(q["mrs_yildiz"], w - 1, 0)
     q["mrs_yildiz"].score(w - 1, 0, brows=(0, 0.6), smile=-0.35, lids=0.28)
     q["tran"].score(w - 1, 0, smile=-0.25, brows=(0, 0.4), lids=0.3)
-    crossed(q["tran"], w + 7.55)
+    crossed(q["tran"], T["tran"] + 0.1)
     q["schulze"].score(w - 1, 0, smile=-0.45, brows=(0, 0.9), lids=0.2, left=(0.25, 0.88, 0.05), left_way=(-1, -0.3, 0.4), left_palm=(0, 1, -0.5), left_elbow=(1, 0, -0.3), left_fist=0.5, right=(-0.34, 0.93, 0.30), right_way=(-0.2, 0, 1), right_palm=(0, 1, 0))
     am = q["amara"]
     am.score(w - 1, 0, right=(-0.20, 1.42, 0.13), right_way=(0.2, 1, 0.05), right_palm=(-1, 0, 0.2), right_fist=0.5, brows=(0.2, 0.5), smile=-0.2)
     am.hold(lambda pic, a, t: props.phone(pic, a.puppet, a.palm("right")))
-    am.score(w + 10.55, 0.25, head=(0, 7, 0)).score(w + 10.8, 0.25, head=(0, 0, 0))
-    barks = [w + 8.95, w + 9.25, w + 9.55]
+    am.score(T["amara"] + 0.3, 0.25, head=(0, 7, 0)).score(T["amara"] + 0.55, 0.25, head=(0, 0, 0))
+    barks = [T["schulze"] + k for k in (0.25, 0.55, 0.85)]
     for t in barks:
         s.sound(t, "bark", 1.0, pan=-0.3)
     dog = Dachshund()
@@ -379,14 +382,11 @@ def lights_():
     def close(name, t, dx=0.5, z=64, aim=-0.02, **o):
         wx, wy, _ = WINDOWS[name]
         s.shot(w + t, Camera((wx + dx, wy - 0.42, 3.7), (wx, wy + aim, 0), z, focus=(wx, wy, -0.4), lens=0.008, **o), "house", without=street)
-    close("ruth", 1.5, -0.5)
-    close("mia", 2.7, 0.5, 62)
-    close("paula", 4.4, -0.5)
-    close("yildiz", 5.8, 0.5)
-    close("tran", 7.1, -0.5)
-    close("schulze", 8.3, 0.5)
-    close("amara", 9.9, -0.5)
-    s.shot(w + 11.1, Camera((0.9, 1.45, 12.9), (0.25, 5.6, 0), 23).to(w + 11.2, 3.8, eye=(0.5, 1.7, 13.2), aim=(0.1, 5.5, 0)), "house")
+    close("ruth", 1.6, -0.5)
+    for i, n in enumerate(T):
+        if i:
+            close(n, T[n] - w - 0.36, 0.5 if i % 2 else -0.5, 62 if n == "mia" else 64)
+    s.shot(w + 13.25, Camera((0.9, 1.45, 12.9), (0.25, 5.6, 0), 23).to(w + 13.3, 4.2, eye=(0.5, 1.7, 13.2), aim=(0.1, 5.5, 0)), "house")
     three = lambda z=33: Camera((-0.30, 1.92, 0.72), (0.0, 1.44, 3.2), z, focus=(0, 1.5, 3.0), lens=0.007)
     s.shot(t1, Camera((-0.25, 1.90, 1.25), (-0.93, 1.66, 3.25), 52, focus=(-0.95, 1.7, 3.2), lens=0.009), "back")
     s.shot(t2 - 0.75, three(32), "back")

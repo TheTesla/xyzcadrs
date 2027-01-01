@@ -13,6 +13,7 @@ writes down, `read` is the spelling for the speaker where it must differ.
 """
 
 TITLE = "Um acht gehen die Lichter aus"
+LOOP = 1.5          # seconds for the eight notes of the tune, when they go round
 
 # Who speaks, and what they sound like.
 CAST = {
@@ -263,7 +264,7 @@ say("b40", "broemmel", "Nur ihr. Ihr wohnt hier nicht.", "But you. You don't liv
 
 # 10. The lights. Color comes back, window by window.
 scene("lights")
-beat("windows", 15.0)
+beat("windows", 17.5)
 say("w1", "ritter", "Das sind ja alle.", "That's everybody.", "impressed, intimidated, quiet", 1.2)
 say("a6", "adler", "Komm. Wir gehen.", "Come on. We're leaving.", "sullen, defeated, quiet", 0.6)
 beat("leave", 3.0)
