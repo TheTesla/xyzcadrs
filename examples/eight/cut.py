@@ -9,6 +9,7 @@ writes the titles over them and adds sound, subtitles and chapters.
 """
 
 import os
+import struct
 import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
@@ -74,6 +75,32 @@ def frames(path, w, h):
     assert p.wait() == 0, path
 
 
+def subtitles_off(path):
+    """An MP4 by ffmpeg always has its first subtitle track switched on. Here
+    they are for whoever asks for them."""
+    with open(path, "r+b") as f:
+        def boxes(a, b):
+            while a < b:
+                f.seek(a)
+                n, kind = struct.unpack(">I4s", f.read(8))
+                head = 8
+                if n == 1:
+                    n, head = struct.unpack(">Q", f.read(8))[0], 16
+                yield kind, a + head, a + n
+                a += n
+        inside = lambda box, kind: [b[1:] for b in boxes(*box) if b[0] == kind]
+        for moov in inside((0, os.path.getsize(path)), b"moov"):
+            for trak in inside(moov, b"trak"):
+                (head, _), = inside(trak, b"tkhd")
+                hdlr, _ = inside(inside(trak, b"mdia")[0], b"hdlr")[0]
+                f.seek(hdlr + 8)
+                if f.read(4) == b"sbtl":
+                    f.seek(head + 3)
+                    flags = f.read(1)[0]
+                    f.seek(head + 3)
+                    f.write(bytes([flags & ~1]))
+
+
 def finish(folder, sound, out):
     import film
     import titles
@@ -96,6 +123,7 @@ def finish(folder, sound, out):
         ["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", size, "-r", str(FPS), "-i", "-", "-i", sound, "-i", base + ".de.srt", "-i", base + ".en.srt",
          "-i", base + ".chapters", "-map", "0:v", "-map", "1:a", "-map", "2", "-map", "3", "-map_metadata", "4", "-map_chapters", "4",
          "-vf", "scale=out_color_matrix=bt709", "-c:v", "libx264", "-preset", "slow", "-tune", "animation", "-crf", option("crf", "18"), "-pix_fmt", "yuv420p",
+         "-refs", "5",                                  # more would be too much for older phones
          "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-c:a", "aac", "-b:a", "192k", "-c:s", "mov_text",
          "-metadata:s:a:0", "language=deu", "-metadata:s:s:0", "language=deu", "-metadata:s:s:0", "title=Deutsch", "-metadata:s:s:1", "language=eng", "-metadata:s:s:1", "title=English",
          "-disposition:s:0", "0", "-disposition:s:1", "0", "-movflags", "+faststart", "-t", f"{parts[-1][2] / FPS:.3f}", out], stdin=subprocess.PIPE)
@@ -111,6 +139,7 @@ def finish(folder, sound, out):
     p.stdin.close()
     assert p.wait() == 0
     os.remove(base + ".chapters")
+    subtitles_off(out)
     print(f"{out}: {k} frames, {os.path.getsize(out) / 1e6:.0f} MB")
 
 
