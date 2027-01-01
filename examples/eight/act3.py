@@ -55,8 +55,9 @@ def visitors(s):
     return out
 
 
-def snow_(pic, t, n=300, deep=9):
-    snowfall(pic, t, ((-6, 0, 0.7), (6, 8, deep)), n)
+def snow_(pic, t, wide=False):
+    """In front of the house; `wide`: for a camera that sees all of it."""
+    snowfall(pic, t, *((((-14, 0, 0.6), (14, 16, 9)), 1400) if wide else (((-6, 0, 0.7), (6, 8, 9)), 300)))
 
 
 def door_():
@@ -316,8 +317,8 @@ def lights_():
     s.sound(drop + 0.36, "thud", 0.7)
     l = S("leave")
     ad.score(drop, 0.2, right_fist=0.1).score(l - 0.2, 0.3, see=None, right=None, left=None, right_fist=0.3)
-    ad.walk(l - 0.15, l + 2.9, [(-0.6, 3.9), (-5.2, 4.9)], step=0.48)
-    ri.score(l + 0.1, 0.3, see=None, left=None, right=None).walk(l + 0.1, l + 3.1, [(-1.5, 3.8), (-5.4, 4.3)], step=0.52)
+    ad.walk(l - 0.15, l + 4.6, [(-0.6, 3.9), (-7.0, 5.2)], step=0.48)
+    ri.score(l + 0.1, 0.3, see=None, left=None, right=None).walk(l + 0.1, l + 4.8, [(-1.5, 3.8), (-7.2, 4.6)], step=0.52)
     fa.score(t2, 0.3, see=ad).score(l + 0.3, 0.4, see=lambda t: ad.eyes(t)).score(l + 2.0, 0.5, see=b)
     t3 = S("f3")
     fa.score(t3 - 0.3, 0.3, head=(0, -3, 7), brows=(0.9, -0.9), lids=0.05, smile=0.2, left=(0.12, 0.96, 0.25), right=(-0.12, 0.96, 0.25), left_way=(-0.8, 0.4, 0.3), right_way=(0.8, 0.4, 0.3), left_palm=(0, 0.2, 1), right_palm=(0, 0.2, 1))
@@ -373,7 +374,7 @@ def lights_():
                 pic.thing(Place((x0, max(y0 - 4.9 * z * z, 0.03), z0))).egg((0.050, 0.042, 0.038), "stone_hand")
         props.car(pic, KERB, 1.0)
         props.ladder(pic, Place((-0.66, 0.42, 0.21), turn(84)), 1.45, 5)
-        snow_(pic, t)
+        snow_(pic, t, place == "house")
     s.things.append(more)
     street = ("broemmel", "adler", "ritter", "fahrer")
     far = Camera((0.9, 1.45, 12.9), (0.25, 5.6, 0), 23)
@@ -581,7 +582,7 @@ def party_():
     s.sets["seat"] = lambda pic: party_room(pic, 1.0, 84, table=False, benches=False)
     s.sets["full"] = lambda pic: party_room(pic, 1.0, 84, crisps=False, flowers=False)
     s.sets["table"] = lambda pic: party_room(pic, 1.0, 84, stand=False, walls=("left", "right", "front"), crisps=False, flowers=False)
-    s.sets["dim"] = lambda pic: (party_room(pic, 0.06, 84, stand=False, walls=("left", "right", "front"), crisps=False, flowers=False), pic.lamp((2.15, 2.2, -0.9), (1.5, 1.0, 0.75), 0.2))
+    s.sets["dim"] = lambda pic: (party_room(pic, 0.06, 84, stand=False, walls=("left", "right", "front"), crisps=False, flowers=False), pic.lamp((1.75, 1.42, -1.15), (1.7, 1.15, 0.85), 0.25))
     candles(s, ("floor", "open", "seat"))
     candles(s, ("table", "full"), x=0.48)
     candles(s, ("dim",), k=1.3, x=0.48)
@@ -700,9 +701,9 @@ def party_():
             cheer(v, out[-1] + 0.15, 0.7, 3)
     s.sound(out[-1] + 0.15, "cheer", 0.5)
     n9 = S("m9", -0.2)
-    m3.score(n9, 0, see=b3, left=None, right=(-0.16, 0.56, 0.20), right_way=(-0.5, 0, 1), smile=0.3, brows=(0.7, 0), lean=6, head=(0, 0, 6))
+    m3.put(n9, (1.71, 0.47, 0.60), 166).score(n9, 0, see=b3, left=None, right=(-0.16, 0.56, 0.20), right_way=(-0.5, 0, 1), smile=0.3, brows=(0.7, 0), lean=6, head=(0, 0, 6))
     b3.score(n9, 0, see=(2.3, 1.15, -0.6), lids=0.25, head=(0, -3, 0), smile=0.4)
-    b3.score(S("b48", -0.35), 0.5, see=m3, lids=0.3, smile=0.7, brows=(0.6, -0.5))
+    b3.score(S("b48", -0.35), 0.5, see=(1.72, 1.20, 0.22), lids=0.3, smile=0.7, brows=(0.6, -0.5))
 
     def more(pic, t, place):
         if place in dance:
@@ -739,7 +740,7 @@ def party_():
     s.shot(S("b47", -0.15), Camera((2.14, 1.28, -0.95), (2.15, 1.26, 0.6), 52, focus=(2.15, 1.3, 0.55), lens=0.007), "full")
     s.shot(q - 0.08, group(36), "table")
     s.shot(n8, Camera((2.12, 1.24, -1.55), (2.10, 1.10, 0.5), 36, focus=(2.1, 1.2, 0.55), lens=0.006).to(n8, 4.2, eye=(2.12, 1.20, -1.30), zoom=40), "dim")
-    s.shot(n9, Camera((2.00, 1.24, -0.82), (2.03, 1.20, 0.62), 46, focus=(2.05, 1.25, 0.6), lens=0.008).to(n9, 4.0, zoom=52), "dim", only=("mia", "broemmel", "ruth"))
+    s.shot(n9, Camera((1.96, 1.24, -0.84), (1.985, 1.20, 0.62), 45, focus=(2.05, 1.25, 0.6), lens=0.008).to(n9, 4.0, zoom=52), "dim", only=("mia", "broemmel", "ruth"))
     return s
 
 
@@ -839,8 +840,7 @@ def eighth_():
                 pic.lamp((wx, wy + 0.3, 0.9), (0.5, 0.55, 0.75), 0.3)
             blind(pic, wx, wy, up.at(t))
             props.car(pic, KERB, 0.0)
-            snow_(pic, t, 420, 8)
-            snowfall(pic, t, ((-9, 8, 0.5), (9, 15, 8)), 200)
+            snow_(pic, t, True)
 
     def fist(pic, p, kind):
         """Two fingers and a thumb that hold a plug."""
@@ -880,7 +880,7 @@ def eighth_():
         me.score(E("n15", 0.75 + 0.44 * i), 0.2, right_way=(0.4, 1, 0.1)).score(E("n15", 0.97 + 0.44 * i), 0.2, right_way=(-0.4, 1, 0.1))
     s.shot(s.start, Camera((-1.10, 1.50, 1.44), (-2.34, 1.31, -0.42), 30, focus=(x, 1.2, z + 0.2), lens=0.007).to(s.start + 0.1, 3.5, eye=(-1.22, 1.47, 1.34), zoom=32), "desk")
     p = SCREEN_AT
-    s.shot(M("b49", 0.52), Camera(p.at(-0.14, 0.35, 0.98), p.at(0, 0.250, 0.15), 46, lens=0.004).to(M("b49", 0.52), 5, eye=p.at(-0.04, 0.29, 0.86)), "desk", without=("broemmel", "cat"))
+    s.shot(M("b49", 0.52), Camera(p.at(-0.14, 0.35, 1.02), p.at(0, 0.272, 0.15), 46, lens=0.004).to(M("b49", 0.52), 5, eye=p.at(-0.04, 0.29, 0.86)), "desk", without=("broemmel", "cat"))
     s.shot(e1 + 0.2, Camera((-1.24, 1.38, 1.02), (-2.06, 1.24, -0.38), 50, focus=(x, 1.3, z + 0.2), lens=0.009), "desk")
     s.shot(S("plug"), Camera((-0.36, 0.52, 0.78), (0.035, 0.28, 0.03), 52, focus=(0, 0.30, 0.04), lens=0.006), "socket")
     wx, wy, _ = WINDOWS["broemmel"]
@@ -907,7 +907,7 @@ def cards_():
     def more(pic, t, place):
         if place == "house":
             all_lit(pic, t)
-            snowfall(pic, t, ((-10, 0, 0.3), (10, 15, 10)), 620)
+            snowfall(pic, t, ((-19, 0, 0.3), (11, 16, 10)), 1100)
         else:
             porch(pic, 1.0)
             props.light_bulb(pic, (0, 3.40, 0.36), 1.0, 1.35)

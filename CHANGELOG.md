@@ -32,6 +32,12 @@ and the versioning aims at [Semantic Versioning](https://semver.org/).
   hand pump (cloth simulation with the amount of air tied to the strokes),
   `gospel.py` is a film with jointed figures. Parts are meshed once and moved
   by Blender; bone weights come from the implicit primitives.
+- **Two films that need no mesh**, with renderers that follow the light through
+  the formulas. They are examples with a Cargo package of their own, not part
+  of the library: `examples/demo`, a music video (`f(x, y, z, t)` with
+  AVX-512, motion blur and depth of field; balloons from `xyzcadrs.physics`),
+  and `examples/eight`, a puppet film with path tracing, screenplay, voices,
+  noises and music.
 - **Merging of coplanar polygons before export** (opt-in): flat faces are
   reduced to the few triangles their outline needs, without T-junctions, so
   watertight meshes stay watertight (hex nut at 0.2 mm: 57448 -> 2796

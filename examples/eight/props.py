@@ -346,14 +346,21 @@ def his_lamp(pic, p, on=0.0, k=1.0):
 
 
 def smoke(pic, at, t, seed=0):
-    """Of a candle that has just gone out."""
-    if 0 < t < 2.0:
-        q = np.asarray(at, float)
-        for i in range(5):
-            u = t - i * 0.14
-            if u > 0:
-                x = 0.012 * math.sin(5 * u + seed + i)
-                pic.thing(Place(q + (x, 0.11 * u + 0.02 * u * u, 0.006 * math.cos(4 * u + seed))), casts=False).ball(0.0035 + 0.0035 * u, "smoke")
+    """Of a candle that has just gone out: a thread of wool that curls."""
+    low, high = 0.16 * max(0.0, t - 0.55), 0.03 + 0.15 * t
+    thin = 1 - clamp((t - 0.5) / 0.8, 0, 1)
+    if t <= 0 or thin <= 0:
+        return
+    p = []
+    for i in range(6):
+        h = mix(low, high, i / 5)
+        w = min(0.016, 0.10 * (h - low) + 0.05 * h)
+        p.append(np.array([w * math.sin(34 * h - 5 * t + seed), h, w * math.cos(27 * h - 4 * t + 2 * seed)]))
+    s = pic.thing(Place(np.asarray(at, float)), casts=False)
+    for i in range(1, 5):
+        a = p[0] if i == 1 else (p[i - 1] + p[i]) / 2
+        b = p[5] if i == 4 else (p[i] + p[i + 1]) / 2
+        s.wire(a, p[i], b, 0.0011 + 0.0021 * thin * (1 - 0.15 * i), "smoke", k=0.003)
 
 
-stuff("smoke", a="#8f8d8a", rough=1.0)
+stuff("smoke", a="#c9c6c0", rough=1.0)
