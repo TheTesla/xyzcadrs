@@ -309,8 +309,8 @@ def spyhole_():
     s.shot(s.start, Camera((-1.30, 1.38, 1.45), (-0.98, 1.02, -0.9), 36, focus=(-0.9, 1.2, -1.0), lens=0.008).to(s.start + 0.3, 2.0, eye=(-1.45, 1.38, 0.95), zoom=42), "noir")
     c = Camera((0, 1.02, 0.06), (0, 0.98, 2.0), fish=1.25)
     s.shot(roar - 0.75, c, "stairs")
-    s.shot(fall, Camera((-2.20, 0.52, -1.30), (-1.05, 0.46, -0.66), 30, focus=(-0.95, 0.6, -0.62), lens=0.006), "noir")
-    s.shot(S("b10", -0.25), Camera((-1.80, 0.62, -1.24), (-1.00, 0.62, -0.66), 44, focus=(-0.95, 0.65, -0.6), lens=0.006), "noir")
+    s.shot(fall, Camera((-2.20, 0.62, -1.30), (-1.05, 0.66, -0.66), 25, focus=(-0.95, 0.8, -0.62), lens=0.005), "noir")
+    s.shot(S("b10", -0.25), Camera((-1.80, 0.90, -1.24), (-1.00, 0.92, -0.66), 40, focus=(-0.95, 0.95, -0.6), lens=0.006), "noir")
     s.sound(roar - 0.15, "jump", 0.6).sound(fall + 0.22, "thud", 1.2).sound(fall + 0.3, "foil", 1.0)
     return s
 
