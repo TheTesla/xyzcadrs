@@ -276,9 +276,12 @@ impl Scene for Flight {
         // Waves of light run along the walls.
         for (at, power) in &self.waves {
             if *power > 0.02 {
-                let w = (p.y - *at) * 3.2;
+                // Wheels are flat and light up as a whole. There the wave is
+                // wide and dim, or it would flash in single pictures.
+                let w = (p.y - *at) * (b * (0.38 - 3.2) + 3.2);
+                let bright = (b * (0.30 - 2.2) + 2.2) * *power;
                 let c = v(1.0, 0.42, 0.55).mix(v(1.0, 0.62, 0.30), a).mix(v(0.5, 0.8, 1.0), b);
-                s.glow += c * ((w * w * -1.0).exp() * (2.2 * power) * from.step(2.0, 7.0));
+                s.glow += c * ((w * w * -1.0).exp() * bright * from.step(2.0, 7.0));
             }
         }
         s
