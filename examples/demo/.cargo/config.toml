@@ -1,0 +1,3 @@
+# The renderer computes 16 rays at once; use what the processor offers.
+[build]
+rustflags = ["-C", "target-cpu=native"]
