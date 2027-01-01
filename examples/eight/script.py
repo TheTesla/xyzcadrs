@@ -232,7 +232,8 @@ say("b32", "broemmel", "Einer muss anfangen.", "Someone has to begin.", "quiet, 
 
 # 9. At the front door. Snow. Three men with hoods.
 scene("door")
-beat("bulb", 5.0)
+beat("bulb", 4.4)
+beat("car", 4.8)
 say("b33", "broemmel", "So. Jetzt sieht man sich.", "There. Now we can see each other.",
     "trying to sound calm, a little shaky", 0.9)
 say("a1", "adler", "Bist du der Brömmel? Ich bin Adlerblick. Das ist Wahrheitsritter.",
@@ -291,7 +292,7 @@ say("m6", "mia", "Alles Gute, Herr Brummel!", "Happy birthday, Mr Brummel!", "ov
 scene("party")
 beat("dance", 7.0)
 say("m7", "mia", "Ich bin eine Echse!", "I'm a lizard!", "proud, cheeky", 0.3)
-say("b44", "broemmel", "Ich weiß. Ich habe dich gemeldet.", "I know. I reported you.", "dry, a little embarrassed", 0.9)
+say("b44", "broemmel", "Ich weiß. Ich habe dich gemeldet.", "I know. I reported you.", "dry, a little embarrassed", 1.5)
 say("b45", "broemmel", "Und ihr wolltet mich gar nicht umdrehen?", "And you never meant to turn me?",
     "cautious, slightly embarrassed", 0.4)
 say("t5", "tom", "Sie? Viel zu viel Arbeit.", "You? Far too much work.", "amused, dry", 0.9)

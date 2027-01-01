@@ -840,8 +840,8 @@ class Visitor(Puppet):
 
     def nose(self, t):
         b = self.body
-        size = {"adler": (0.036, 0.050, 0.058), "ritter": (0.026, 0.058, 0.060), "fahrer": (0.027, 0.027, 0.030)}[self.who]
-        t.egg(size, b.skin, (0, -0.020, self.skin_at(0, -0.02) + 0.016), rot=turn(0, -12), k=0.016)
+        size = {"adler": (0.046, 0.034, 0.036), "ritter": (0.030, 0.027, 0.030), "fahrer": (0.027, 0.027, 0.030)}[self.who]
+        t.egg(size, b.skin, (0, -0.022, self.skin_at(0, -0.022) + 0.014), k=0.016)
 
     def beard(self, t):
         if self.who == "adler":

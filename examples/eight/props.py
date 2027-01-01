@@ -212,18 +212,35 @@ def confetti(pic, t, at, n=90, seed=5, spread=1.5, floor=0.02):
         pic.thing(Place((x, y, z), turn(tilt[0], tilt[1], i * 50)), casts=False).box((0.026, 0.016, 0.0016), names[i % 8])
 
 
+stuff("lit_far_b", a="#ff9a3c", glow=0.55)
+stuff("cloth_far", a="#b5563a", rough=1.0, glow=0.25)
+stuff("bars_far", a="#1a1512", rough=1.0)
+
+
 def opposite(pic):
     """The other side of the street, when the camera turns round."""
-    r = random.Random(12)
+    r, q = random.Random(12), random.Random(3)
     x = -17.0
     while x < 17:
         w, h = r.uniform(4.2, 6.0), r.uniform(7.0, 11.0)
         box(pic, (x, 0, 14.0), (x + w - 0.06, h, 14.6), "bricks_far")
         box(pic, (x - 0.1, h, 13.9), (x + w, h + 0.25, 14.8), "snow_soft", round=0.10)
-        t = pic.thing(casts=False)
+        t, bars, snow = (pic.thing(casts=False) for _ in range(3))
+        snow.box((w, 0.10, 0.22), "snow_soft", (x + w / 2, 3.42, 13.95), round=0.04)
+        bars.box((0.10, h, 0.10), "bars_far", (x + w - 0.12, h / 2, 13.95))
         for i in range(3):
             for j in range(int(h // 2.9)):
-                t.box((0.85, 1.15, 0.04), "lit_far" if r.random() < 0.22 else "night", (x + w * (i + 0.5) / 3, 1.9 + 2.85 * j, 13.99))
+                lit = r.random() < 0.22
+                u, v = x + w * (i + 0.5) / 3, 1.9 + 2.85 * j
+                dim = q.random() < 0.4
+                t.box((0.85, 1.15, 0.04), ("lit_far_b" if dim else "lit_far") if lit else "night", (u, v, 13.99))
+                snow.box((1.02, 0.07, 0.20), "snow_soft", (u, v - 0.60, 13.93), round=0.03)
+                if lit:
+                    bars.box((0.05, 1.15, 0.05), "bars_far", (u, v, 13.95))
+                    bars.box((0.85, 0.05, 0.05), "bars_far", (u, v + 0.18, 13.95))
+                    if dim:
+                        t.box((0.24, 1.15, 0.03), "cloth_far", (u - 0.30, v, 13.96))
+                        t.box((0.24, 1.15, 0.03), "cloth_far", (u + 0.30, v, 13.96))
         x += w
     g = pic.thing(Place((0, 0.05, 12.9)))
     g.box((60, 0.24, 2.0), "snow", round=0.08)
@@ -234,3 +251,109 @@ def pen_hand(pic, who, palm):
     t = new(pic, who, p)
     t.limb((0, -0.06, 0), (0, 0.085, 0), 0.0065, 0.0060, "pen")
     t.cone(0.006, 0.0012, 0.020, "brass", (0, 0.094, 0))
+
+
+# ------------------------------------------------------------ for the party
+stuff("cap_red", a="#c4161c", rough=0.75, sheen=0.7, clay=0.0008)
+stuff("cap_black", a="#15151a", rough=0.22, f0=0.055)
+stuff("paddle_w", a="#f4f4ee", rough=0.35)
+stuff("paddle_g", a="#1f8f45", rough=0.35)
+stuff("hat_stripes", STRIPES, "#f2c53a", "#e0457c", rough=0.6, scale=0.05)
+stuff("socket", a="#efece2", rough=0.35, f0=0.045)
+stuff("cable_o", a="#e8742a", rough=0.5)
+stuff("bottle", a="#d84b36", rough=0.12, f0=0.06)
+
+
+def red_cap(pic, who):
+    """Worn by the man who lets the trains go."""
+    h = who.head.moved(0.0, 0.128, -0.012).turned(0, -8, 4)
+    t = new(pic, who, h)
+    t.cone(0.176, 0.205, 0.070, "cap_red", (0, 0.075, 0), round=0.012)
+    t.egg((0.198, 0.030, 0.198), "cap_red", (0, 0.110, 0), k=0.02)
+    t = new(pic, who, h)
+    t.drum(0.180, 0.052, "cap_black", (0, 0.022, 0), round=0.006)
+    t = new(pic, who, h)
+    t.ring(0.181, 0.0055, "gold", (0, 0.046, 0))
+    t.ring(0.181, 0.0055, "gold", (0, 0.000, 0))
+    t.drum(0.024, 0.012, "gold", (0, 0.078, 0.192), axis=(0, 0.1, 1), round=0.004)
+    t = new(pic, who, h)
+    t.egg((0.150, 0.020, 0.120), "cap_black", (0, -0.016, 0.150), rot=turn(0, 16))
+    t.egg((0.150, 0.020, 0.120), "cap_black", (0, -0.029, 0.146), rot=turn(0, 16), op=CUT)
+    t.half("cap_black", (0, 0, 0.10), up=(0, 0, 1))
+
+
+def paddle(pic, who, palm):
+    """The train may leave: a white disc with a green ring on a stick."""
+    p = palm * Place((0, 0.045, -0.030))
+    t = new(pic, who, p)
+    t.limb((0, -0.08, 0), (0, 0.17, 0), 0.011, 0.010, "cap_black")
+    d = p * Place((0, 0.255, 0))
+    t = new(pic, who, d)
+    t.drum(0.100, 0.014, "paddle_g", axis=(0, 0, 1), round=0.004)
+    t = new(pic, who, d)
+    t.drum(0.072, 0.020, "paddle_w", axis=(0, 0, 1), round=0.004)
+
+
+def party_hat(pic, place, k=1.0):
+    t = pic.thing(place)
+    t.cone(0.075 * k, 0.004, 0.17 * k, "hat_stripes", (0, 0.085 * k, 0), round=0.003)
+    t = pic.thing(place)
+    t.ball(0.022 * k, "c_teal", (0, 0.178 * k, 0))
+
+
+def socket(pic, p, holes=True):
+    """In the wall; it faces +z of its place."""
+    t = pic.thing(p)
+    t.box((0.084, 0.084, 0.010), "socket", (0, 0, 0.005), round=0.006)
+    t.drum(0.0225, 0.05, "socket", (0, 0, 0.0), axis=(0, 0, 1), op=CUT)
+    t = pic.thing(p)
+    t.drum(0.0235, 0.004, "socket", (0, 0, -0.008), axis=(0, 0, 1))
+    if holes:
+        for s in (1, -1):
+            t.drum(0.0030, 0.03, "black", (s * 0.0095, 0, -0.008), axis=(0, 0, 1), op=CUT)
+
+
+def plug(pic, p, far, mat="black"):
+    """A plug whose pins look to -z of its place, and its cable."""
+    t = pic.thing(p)
+    t.drum(0.0205, 0.030, mat, (0, 0, 0.012), axis=(0, 0, 1), round=0.004)
+    t.cone(0.016, 0.007, 0.030, mat, (0, 0, 0.040), axis=(0, 0, 1), round=0.003, k=0.006)
+    t = pic.thing(p)
+    for s in (1, -1):
+        t.limb((s * 0.0095, 0, 0), (s * 0.0095, 0, -0.020), 0.0022, 0.0022, "brass")
+    a = p.at(0, 0, 0.052)
+    far = np.asarray(far, float)
+    b = a + (p.at(0, 0, 1) - p.at(0, 0, 0)) * 0.07 + np.array([0, -0.05, 0])
+    t = pic.thing()
+    t.wire(a, b, (b + far) / 2 + np.array([0, -0.03, 0]), 0.0036, mat)
+    t = pic.thing()
+    t.wire((b + far) / 2 + np.array([0, -0.03, 0]), (b + 2 * far) / 3 + np.array([0, -0.02, 0]), far, 0.0036, mat)
+
+
+def his_lamp(pic, p, on=0.0, k=1.0):
+    """From the cellar, with an orange shade. It is his light."""
+    t = pic.thing(p)
+    t.cone(0.085 * k, 0.060 * k, 0.030 * k, "brass", (0, 0.015 * k, 0), round=0.006)
+    t.limb((0, 0.03 * k, 0), (0, 0.20 * k, 0), 0.010 * k, 0.010 * k, "brass")
+    t.ball(0.040 * k, "brass", (0, 0.095 * k, 0), k=0.02)
+    name = f"shade_o_{round(on * 24)}"
+    if name not in STUFF.names:
+        stuff(name, a="#f0761e", rough=0.8, glow=0.02 + 3.2 * on)
+    t = pic.thing(p, casts=False)
+    t.cone(0.150 * k, 0.085 * k, 0.165 * k, name, (0, 0.265 * k, 0), shell=0.004)
+    if on > 0.01:
+        pic.lamp(p.at(0, 0.25 * k, 0), tuple(3.4 * on * q for q in (1.0, 0.40, 0.08)), 0.07, shaft=0.6)
+
+
+def smoke(pic, at, t, seed=0):
+    """Of a candle that has just gone out."""
+    if 0 < t < 2.0:
+        q = np.asarray(at, float)
+        for i in range(5):
+            u = t - i * 0.14
+            if u > 0:
+                x = 0.012 * math.sin(5 * u + seed + i)
+                pic.thing(Place(q + (x, 0.11 * u + 0.02 * u * u, 0.006 * math.cos(4 * u + seed))), casts=False).ball(0.0035 + 0.0035 * u, "smoke")
+
+
+stuff("smoke", a="#8f8d8a", rough=1.0)

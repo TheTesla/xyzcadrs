@@ -351,9 +351,10 @@ TABLE = (2.15, 0.10)
 GARLAND = ((0.35, 2.34, -1.1), (3.5, 2.34, -1.1))
 
 
-def candlestick(pic, at, lit=9, yaw=0.0, k=1.0, t=0.0, lamp=True, tone=1.0, group=0):
+def candlestick(pic, at, lit=9, yaw=0.0, k=1.0, t=0.0, lamp=True, tone=1.0, group=0, candles=9):
     """The Hanukkah menorah: eight lights, and one that lights the others.
-    `lit`: how many burn, counted from the one in the middle."""
+    `lit`: how many burn, counted from the one in the middle; `candles`: how
+    many there are (one more every evening)."""
     p = Place(at, turn(yaw))
     new = lambda q=p, **o: pic.thing(q, tone=tone, group=group, **o)
     s = new()
@@ -375,8 +376,8 @@ def candlestick(pic, at, lit=9, yaw=0.0, k=1.0, t=0.0, lamp=True, tone=1.0, grou
     s = new()
     for x, y in tips:
         s.cone(0.008 * k, 0.017 * k, 0.020 * k, "brass", (x, y, 0), round=0.002)
-    c = new()
-    for i, (x, y) in enumerate(tips):
+    c = new() if candles else None
+    for i, (x, y) in enumerate(tips[:candles]):
         c.drum(0.0068 * k, 0.085 * k, "candle_w" if i % 2 == 0 else "candle_b", (x, y + 0.045 * k, 0), round=0.002)
     for i, (x, y) in enumerate(tips[:lit]):
         a = 7 * math.sin(t * 9.1 + i * 2.4) + 5 * math.sin(t * 5.3 + i)
@@ -466,7 +467,9 @@ def bench(pic, p, legs=True):
 
 
 def cake(pic, at, candles=0, lit=True, t=0.0, lamp=1.0, yaw=0.0):
-    """A ring cake with a hole in the middle, turned out of its mould."""
+    """A ring cake with a hole in the middle, turned out of its mould.
+    `lit`: how many of its candles burn."""
+    lit = candles if lit is True else int(lit)
     p = Place(at, turn(yaw))
     c = pic.thing(p)
     c.cone(0.150, 0.105, 0.125, "dough", (0, 0.0725, 0), round=0.035)
@@ -487,12 +490,12 @@ def cake(pic, at, candles=0, lit=True, t=0.0, lamp=1.0, yaw=0.0):
         a = math.tau * i / candles
         x, z = 0.076 * math.sin(a), 0.076 * math.cos(a)
         w.drum(0.0062, 0.075, "c_" + BRIGHT[i % 8], (x, 0.180, z), round=0.002)
-        if lit:
+        if i < lit:
             f = pic.thing(Place(p.at(x, 0.221, z), turn(0, 0, 8 * math.sin(t * 8.3 + 2 * i))), casts=False)
             f.limb((0, 0.005, 0), (0, 0.027, 0), 0.0062, 0.001, "flame")
-    if candles and lit:
+    if lit:
         for s in (1, -1):
-            pic.lamp(p.at(s * 0.05, 0.245, 0.03), tuple(q * 0.30 * lamp * (1 + 0.08 * math.sin(t * 9 + s)) for q in (1, 0.58, 0.24)), 0.03)
+            pic.lamp(p.at(s * 0.05, 0.245, 0.03), tuple(q * 0.30 * lamp * lit / candles * (1 + 0.08 * math.sin(t * 9 + s)) for q in (1, 0.58, 0.24)), 0.03)
 
 
 def chips(pic, at, seed=1, n=26):
@@ -548,7 +551,7 @@ def door_r(pic, open=0.0):
 
 
 def room_r(pic, walls=("back", "left", "right", "front"), party=True, table=True, candles=9, t=0.0, bulbs=1.0, door_open=55.0, oven=True,
-           moon=True, stand=True, benches=True, crisps=True):
+           moon=True, stand=True, benches=True, crisps=True, flowers=True):
     """Warm, crowded, and it smells of cake and engine oil."""
     x0, x1, z0, z1 = 0.1, 3.7, -1.6, 1.6
     box(pic, (x0, -0.1, z0), (x1, 0, z1), "boards_r")
@@ -573,6 +576,8 @@ def room_r(pic, walls=("back", "left", "right", "front"), party=True, table=True
         tools(pic, (2.86, 1.45, z0 + 0.01))
         if party:
             banner(pic, (2.12, 2.16, z0 + 0.10), 2.70)
+            red_sign(pic, "sign_party", "PARTY", ">", (1.41, 1.72, z0 + 0.012), 0.30)
+            red_sign(pic, "sign_cake", "KUCHEN", ">", (1.90, 1.72, z0 + 0.012), 0.30)
     if "left" in walls:
         box(pic, (0, 0, z0), (x0, TOP, z1), "paper_r")
         box(pic, (x0, 0, z0), (x0 + 0.02, 0.10, z1), "frame", round=0.004)
@@ -592,12 +597,11 @@ def room_r(pic, walls=("back", "left", "right", "front"), party=True, table=True
         pic.thing().limb((wx - 1.1, wy + 0.82, z1 - 0.06), (wx + 1.1, wy + 0.82, z1 - 0.06), 0.012, 0.012, "brass")
         if candles is not None:
             candlestick(pic, (wx, wy - wh / 2, z1 - 0.06), candles, t=t)
-        plant(pic, (wx + 0.52, wy - wh / 2, z1 - 0.05), 0.75, 3)
+        if flowers:
+            plant(pic, (wx + 0.52, wy - wh / 2, z1 - 0.05), 0.75, 3)
     if party:
         pennants(pic, (x0 + 0.05, 2.36, 0.4), (x1 - 0.05, 2.36, 0.1))
         pennants(pic, (x0 + 0.05, 2.34, -0.95), (x1 - 0.05, 2.36, -0.7), 3)
-        red_sign(pic, "sign_party", "PARTY", ">", (1.41, 1.72, z0 + 0.012), 0.30)
-        red_sign(pic, "sign_cake", "KUCHEN", ">", (1.90, 1.72, z0 + 0.012), 0.30)
         for i, (x, y, z, c) in enumerate(((3.40, 1.98, 0.72, "red"), (3.22, 2.10, 0.92, "yellow"), (3.50, 2.14, 1.02, "teal"), (0.36, 2.02, -0.25, "pink"), (0.34, 2.12, 0.05, "orange"))):
             balloon(pic, (x, y + 0.012 * math.sin(t * 1.3 + i), z), c)
     if benches:
@@ -912,7 +916,7 @@ def flat(pic, name, x, y, color, on):
         pic.lamp((x - 0.50, y + 0.45, 0.10), tuple(1.3 * on * q for q in face), 0.12)
 
 
-def entrance(pic, lamp, door_open):
+def entrance(pic, lamp, door_open=0.0, bulb=True):
     for i in range(3):
         box(pic, (-0.95 + 0.0 * i, 0, 0.0), (0.95, 0.14 * (i + 1), 1.05 - 0.32 * i), "stone", round=0.015)
     s = pic.thing(Place((0, 0.145, 0.95)))
@@ -941,7 +945,8 @@ def entrance(pic, lamp, door_open):
     k = f"porch_{round(lamp * 20)}"
     if k not in STUFF.names:
         stuff(k, a="#ffdca8", rough=0.2, glow=0.02 + 15 * lamp)
-    pic.thing(l, casts=False).egg((0.050, 0.062, 0.050), k, (0, -0.035, 0.36))
+    if bulb:
+        pic.thing(l, casts=False).egg((0.050, 0.062, 0.050), k, (0, -0.035, 0.36))
     if lamp > 0.01:
         pic.lamp(l.at(0, -0.05, 0.36), tuple(13 * lamp * q for q in (1.0, 0.72, 0.42)), 0.05, aim=l.at(0, -3, 0.62), cone=(66, 84), shaft=1.0)
     picture(pic, "number8", maps.number(), (1.02, f + 2.10, 0.035), 0.30)
