@@ -328,20 +328,30 @@ beat("an", 5.0)
 beat("billings", 9.5)
 beat("neighbours", 7.5)
 beat("begin", 6.5)
-beat("credits", 9.0)
+beat("credits", 11.0)
 
+# The eight notes of the tune, in beats: a word for each of them. Under the
+# title the seventh switches the letters off; at the end it crosses out the
+# last word, and the eighth puts another one there.
+BEAT = 0.60
+WORDS = [("Um", 0.0), ("acht", 1.0), ("gehen", 1.66), ("die", 2.0), ("Lichter", 3.0), ("aus", 3.66)]
+SEVENTH, EIGHTH = 4.0, 5.0
+
+# (seconds after the beginning of the beat, German, English)
 CARDS = {
-    "billings": ["Billings, Montana, Dezember 1993.",
-                 "Ein Stein fliegt durch das Fenster eines Kinderzimmers.",
-                 "Auf der Fensterbank steht ein Chanukka-Leuchter."],
-    "neighbours": ["In den Wochen danach hängen Tausende Nachbarn",
-                   "einen Leuchter in ihr eigenes Fenster."],
-    "begin": ["Einer muss anfangen."],
-    "credits": ["Widersprechen. Hinsehen. Licht machen.",
-                "Antisemitismus melden: report-antisemitism.de",
-                "Opfer-Telefon des Weißen Rings: 116 006",
-                "In Gefahr: 110"],
+    "billings": [(0.3, "Billings, Montana. Dezember 1993.", "Billings, Montana. December 1993."),
+                 (2.5, "Ein Stein fliegt in ein Kinderzimmer.", "A stone flies into a child's bedroom."),
+                 (5.0, "Im Fenster ist ein Chanukka-Leuchter zu sehen.", "In the window you can see a Hanukkah menorah.")],
+    "neighbours": [(0.2, "Die Zeitung druckt einen Leuchter zum Ausschneiden.", "The local paper prints a menorah to cut out."),
+                   (2.9, "Tausende Nachbarn hängen ihn in ihr Fenster.", "Thousands of neighbours put it in their windows.")],
+    "begin": [(0.9, "Einer muss anfangen.", "Someone has to begin.")],
+    "credits": [(0.2, "Widersprechen.", "Speak up."), (1.2, "Hinsehen.", "Look closely."), (2.2, "Licht machen.", "Turn on a light.")],
 }
+HELP = [("Beratung nach queerfeindlicher, antisemitischer", "und rassistischer Gewalt", "verband-brg.de"),
+        ("Antisemitismus melden", "", "report-antisemitism.de"),
+        ("Opfer-Telefon des Weißen Rings", "", "116 006"),
+        ("In Gefahr", "", "110")]
+LAST = "Figuren und Handlung sind erfunden. Billings nicht."
 
 
 def lines():

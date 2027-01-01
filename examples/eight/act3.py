@@ -889,7 +889,7 @@ def cards_():
             porch(pic, 1.0)
             props.light_bulb(pic, (0, 3.40, 0.36), 1.0, 1.35)
             night(pic, 1.0)
-            snowfall(pic, t, ((-3, 1.4, 0.4), (3, 5.2, 3.0)), 170, (0.006, 0.013), 0.55)
+            snowfall(pic, t, ((-3, 1.4, 0.4), (3, 5.2, 1.9)), 130, (0.006, 0.013), 0.55)
     s.things.append(more)
     title = lambda: Camera((-4.6, 6.1, 34), (-4.6, 7.1, 0), 46)
     s.shot(s.start, title(), "house", name="title")

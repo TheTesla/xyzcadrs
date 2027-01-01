@@ -595,7 +595,7 @@ class Scene:
             pose = (k - k % HOLD) / FPS
             if shot["camera"].moves(k / FPS) and step == 1:
                 n = 1
-            yield shot, k, pose, k / FPS, min(n, b - k)
+            yield shot, k, pose, k / FPS, min(n if step == 1 else step, b - k)
             k += n if step == 1 else step
 
     def draw(self, shot, pose, t):

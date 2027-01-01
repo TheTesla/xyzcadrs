@@ -192,8 +192,8 @@ def street():
     cue("street", 0, end, -25)
     # The title: seven notes, and nothing.
     t = S("title", 0.1)
-    b = 0.60
-    tune("mute", t, b, [p + 0 for p in MINOR], 7, (1, 0.66, 0.34, 1, 0.66, 0.34, 3.2), 88)
+    b = script.BEAT
+    tune("mute", t, b, MINOR, 7, (1, 0.66, 0.34, 1, 0.66, 0.34, 3.2), 88)
     play("bass", t, 2 * b, 38, 84)
     play("bass", t + 2 * b, b, 34, 80)
     play("bass", t + 3 * b, b, 31, 78)
@@ -474,16 +474,17 @@ def lights(tones, leave):
     cue("reden", S("f3"), CLOCK.scenes["lights"][1], -28)
 
 
-def klezmer(t0, beats, bpm=120, vel=84, soft=False, notes=MAJOR, last=True):
+def klezmer(t0, beats, bpm=120, vel=84, soft=False, notes=MAJOR, last=True, whole=False):
     """The party: tuba and accordion, and a clarinet that goes round the tune."""
     b = Bars(t0, bpm)
-    plan = ((38, (62, 66, 69)), (38, (62, 66, 69)), (45, (61, 64, 69)), (45, (61, 64, 67)), (43, (62, 67, 71)), (38, (62, 66, 69)), (45, (61, 64, 67)), (38, (62, 66, 69)))
+    d, g, a = (62, 66, 69), (62, 67, 71), (61, 64, 67)
+    plan = ((38, d), (33, d), (43, g), (45, a), (38, d), (43, g), (45, a), (38, d))
     # Eight notes, and then eight notes around them.
-    tuneA = (notes[0], notes[1], notes[2], notes[3], notes[4], notes[5], notes[6], None)
+    tuneA = (*notes[:7], notes[7] if whole else None)
     turn = (74, 73, 71, 69, 71, 73, 74, 69)
     for i in range(beats):
-        low, high = plan[(i // 2) % 8]
-        b.play("tuba", i, 0.45, low if i % 2 == 0 else (low - 5 if low > 40 else low + 7), vel - 4)
+        low, high = plan[i % 8]
+        b.play("tuba", i, 0.45, low, vel - 4)
         for j in (0.5,):
             b.play("accordion", i + j, 0.30, high, vel - 26)
         b.play("drums", i, 0.1, KICK, vel - 12)
@@ -612,7 +613,7 @@ def eighth(tone):
 def cards(t):
     """The same tune as under the title, in major, and it has an end."""
     a = S("an")
-    b = 0.60
+    b = script.BEAT
     play("timpani", a - 0.4, 0.4, 45, 60)
     tune("mute", a + 0.1, b, MAJOR, 8, (1, 0.66, 0.34, 1, 0.66, 0.34, 1, 3.4), 92)
     tune("clarinet", a + 0.1, b, [p + 12 for p in MAJOR], 8, (1, 0.66, 0.34, 1, 0.66, 0.34, 1, 3.4), 66)
@@ -649,9 +650,9 @@ def cards(t):
     cue("begin", t0, E("begin"), -22)
     # And out, dancing.
     t0 = S("credits", 0.02)
-    beats = 16
+    beats = 20
     bpm = beats * 60 / (E("credits") - t0 - 1.0)
-    klezmer(t0, beats, bpm, 88)
+    klezmer(t0, beats, bpm, 88, whole=True)
     e = t0 + beats * 60 / bpm
     play("clarinet", e, 0.4, 86, 90)
     cue("credits", t0, CLOCK.length, -16)
