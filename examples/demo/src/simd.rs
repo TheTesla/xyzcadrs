@@ -53,6 +53,11 @@ mod imp {
             _mm512_mul_ps(r, k)
         }
     }
+    /// 1 / a, exact to one part in 16 000.
+    #[inline(always)]
+    pub fn inv(a: Raw) -> Raw {
+        unsafe { _mm512_rcp14_ps(a) }
+    }
     #[inline(always)]
     pub fn store(a: Raw) -> [f32; 16] {
         let mut out = [0.0; 16];
@@ -125,6 +130,7 @@ mod imp {
         max(a: Raw, b: Raw) -> Raw = each(|i| if a.0[i] > b.0[i] { a.0[i] } else { b.0[i] });
         sqrt(a: Raw) -> Raw = each(|i| a.0[i].sqrt());
         rsqrt(a: Raw) -> Raw = each(|i| 1.0 / a.0[i].sqrt());
+        inv(a: Raw) -> Raw = each(|i| 1.0 / a.0[i]);
         abs(a: Raw) -> Raw = each(|i| a.0[i].abs());
         floor(a: Raw) -> Raw = each(|i| a.0[i].floor());
         round(a: Raw) -> Raw = each(|i| a.0[i].round_ties_even());
@@ -261,6 +267,11 @@ impl F {
     #[inline(always)]
     pub fn rsqrt(self) -> F {
         F(imp::rsqrt(self.0))
+    }
+    /// Roughly 1 / self, exact to one part in 16 000.
+    #[inline(always)]
+    pub fn inv(self) -> F {
+        F(imp::inv(self.0))
     }
     #[inline(always)]
     pub fn floor(self) -> F {

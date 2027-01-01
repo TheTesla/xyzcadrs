@@ -1,19 +1,8 @@
 //! f(x, y, z, t): a music video made of implicit functions.
 
-mod beat;
-mod film;
-mod flight;
-mod foil;
-mod march;
-mod mesh;
-mod shapes;
-mod simd;
-mod stage;
-mod watch;
-mod word;
-
-use film::Develop;
-use march::{draw, Quality};
+use demo::{beat, film, flight, march, stage, watch, word};
+use demo::film::Develop;
+use demo::march::{draw, Quality};
 use rayon::prelude::*;
 
 fn arg(name: &str) -> Option<String> {
@@ -120,7 +109,7 @@ fn picture(b: f64, q: Quality, fps: f64, seed: u32) -> Vec<u8> {
 
 /// Flashes, glow and fades.
 fn look(t: f64) -> Develop {
-    use beat::{glide, hit, pulse, ramp};
+    use demo::beat::{glide, hit, pulse, ramp};
     let mut d = Develop::default();
     let drop = (64.0..92.0).contains(&t) || (word::FULL..word::LAST).contains(&t);
     let p = if drop { pulse(t, 1.0, 5.0) } else { 0.0 };

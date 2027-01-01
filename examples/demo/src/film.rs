@@ -11,6 +11,8 @@ pub struct Film {
     pub rgb: Vec<P3>,
     /// Radius in pixels over which the lens blurs here.
     pub blur: Vec<f32>,
+    /// Share of color, 0 = black and white; empty = all in color.
+    pub tone: Vec<f32>,
 }
 
 /// How a picture is developed.
@@ -128,7 +130,7 @@ fn noise(mut h: u32) -> f32 {
 
 impl Film {
     pub fn new(w: usize, h: usize) -> Film {
-        Film { w, h, rgb: vec![[0.0; 3]; w * h], blur: vec![0.0; w * h] }
+        Film { w, h, rgb: vec![[0.0; 3]; w * h], blur: vec![0.0; w * h], tone: vec![] }
     }
 
     /// Smooth the grain that few lens samples leave in blurred places.
@@ -249,7 +251,13 @@ impl Film {
                 }
                 let dim = (1.0 - d.vignette * r2).max(0.0).powi(2) * d.exposure * (1.0 + 9.0 * d.flash * d.flash);
                 let veil = 9.0 * d.flash.powi(6);
-                let t = agx(c.map(|v| v * dim + veil), d.saturation);
+                let mut t = agx(c.map(|v| v * dim + veil), d.saturation);
+                if let Some(k) = self.tone.get(y * w + x) {
+                    // Old film: hard contrast and no color.
+                    let l = (0.30 * t[0] + 0.59 * t[1] + 0.11 * t[2]).clamp(0.0, 1.0);
+                    let l = l + 0.55 * l * (1.0 - l) * (2.0 * l - 0.85);
+                    t = t.map(|x| l + (x - l) * k);
+                }
                 let id = (y * w + x) as u32;
                 for k in 0..3 {
                     let g = noise(id.wrapping_mul(3).wrapping_add(k as u32 * 77 + seed * 7919));

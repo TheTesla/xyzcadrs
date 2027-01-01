@@ -1,0 +1,9 @@
+voices/
+fonts/
+target/
+*.bin
+*.maps
+*.wav
+*.mkv
+*.mp4
+*.png

@@ -1,0 +1,29 @@
+[package]
+name = "eight"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.89"
+description = "Draws the puppet film 'Um acht gehen die Lichter aus' from implicit shapes"
+license = "AGPL-3.0-or-later"
+publish = false
+
+[dependencies]
+demo = { path = "../demo" }
+rayon = "1.10"
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+debug = 1
+
+# Not part of the library's package.
+[workspace]
+
+[profile.quick]
+inherits = "release"
+lto = false
+codegen-units = 8
+incremental = true
+debug = false
