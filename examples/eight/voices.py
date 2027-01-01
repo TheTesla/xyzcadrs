@@ -143,11 +143,11 @@ def model(name):
     def decode(codes):
         """From codes to sound, one take after the other: all at once they need
         more than ten gigabytes. Of the recording that goes before only the
-        last four seconds are made, the rest stays silent; it is cut off anyway."""
+        last seconds are made, the rest stays silent; it is cut off anyway."""
         waves, t = [], time.time()
         for i, c in enumerate(codes):
             c = c["audio_codes"]
-            skip = max(0, m.before[i] - 50) if m.before else 0
+            skip = max(0, m.before[i] - 30) if m.before else 0
             (x,), sr = whole([{"audio_codes": c[skip:]}])
             waves.append(np.concatenate([np.zeros(skip * len(x) // (len(c) - skip), x.dtype), x]))
         print(f"   sound: {time.time() - t:.0f} s", flush=True)
@@ -196,7 +196,9 @@ def speak(folder, names, takes=3):
         """First the person as usual, then in this mood: from the mood alone
         it would become somebody else."""
         if (voice, mood) not in made:
-            names = [voice] if mood == voice else [voice, mood]
+            # The narrator's own recording is a person apart. Talking quietly
+            # to himself, he is both the narrator and Broemmel.
+            names = [voice] if mood == voice else [voice, {"broemmel_narrator": "broemmel_puzzled"}.get(mood, mood)]
             sr = load(f"{folder}/voice/{voice}.wav")[1]
             x = np.concatenate([np.r_[trimmed(*load(f"{folder}/voice/{n}.wav")), np.zeros(int(0.35 * sr))] for n in names])
             p, q = (m.create_voice_clone_prompt(ref_audio=(y.astype(np.float32), sr), ref_text=text)[0]
