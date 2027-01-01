@@ -35,7 +35,8 @@ helpline of the Weisser Ring), 110 (police).
 
 ## How it is made
 
-There is no modelled mesh, no recorded sound and no recorded voice.
+There is no modelled mesh, no recorded noise and no recorded voice. Only the
+instruments of the music come from a sound font.
 
 - **Everything to be seen is a distance field.** Egg shapes, limbs, boxes and
   cones, melted into each other (`src/things.rs`), and materials with yarn,
@@ -91,4 +92,14 @@ can be staged before anybody has spoken:
 ```console
 $ python film.py list                           # all shots and their times
 $ python film.py stills look.bin party && target/quick/eight still look.bin look.png
+```
+
+## Show it
+
+`youtube/` holds thumbnails, title, description, subtitles and settings for an
+upload. The puppets pose for the thumbnails (`poster.py`), closer to the camera
+than in any picture of the film:
+
+```console
+$ python poster.py look.jpg wall                 # or: cake, house
 ```

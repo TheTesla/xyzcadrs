@@ -1,0 +1,22 @@
+TITEL
+1  Um acht gehen die Lichter aus | Krimikomödie mit Puppen (Kurzfilm)
+2  Er hört alles falsch: Um acht gehen die Lichter aus | Kurzfilm
+3  Verdacht: Kuchen! Um acht gehen die Lichter aus | Puppen-Kurzfilm
+Englisch  The Lights Go Out at Eight | Crime comedy with puppets (short film)
+
+TAGS
+Kurzfilm, Puppenfilm, Krimikomödie, Animationsfilm, Trickfilm, Komödie, Nachbarn, Vorurteile, Verschwörungstheorien, gegen Antisemitismus, gegen Homophobie, Queerfeindlichkeit, Regenbogenfamilie, Zivilcourage, Toleranz, Vielfalt, Chanukka, short film, puppet animation, crime comedy, hanukkah, LGBTQ
+
+ANGEHEFTETER KOMMENTAR
+Acht Fenster, acht Farben: An welchem würdet ihr sitzen?
+
+EINSTELLUNGEN
+Sprache des Videos: Deutsch.
+Kategorie: Film & Animation.
+Zielgruppe: nicht speziell für Kinder. Bei "für Kinder" gäbe es keine Kommentare, keinen Endbildschirm und keinen A/B-Test.
+KI-Kennzeichnung: nicht vorgeschrieben, weil das Video klar als Trickfilm zu erkennen ist. In der Beschreibung steht es trotzdem.
+Untertitel: untertitel.de.srt und subtitles.en.srt, beide "mit Zeitangaben".
+Englisch: Titel und description.txt als Übersetzung eintragen.
+Kommentare: bei dem Thema die strenge Prüfung ("Strict") einschalten.
+Thumbnail: thumbnail_1_falsch.jpg. Dafür muss das Konto per Telefonnummer bestätigt sein. Mit den erweiterten Funktionen (Ausweis, Video oder genug Kanalverlauf) geht am Computer auch der A/B-Test mit allen drei.
+Endbildschirm: höchstens in den letzten 10 Sekunden und nur rechts. Links stehen die Hilfeadressen.

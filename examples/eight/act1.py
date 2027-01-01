@@ -161,10 +161,10 @@ def room_():
 stuff("cut", BRICK, "#a4492f", "#b9a58e", rough=0.9, scale=0.17, bump=0.003)
 
 
-def halves(pic, photos, time=(19, 46, 0)):
+def halves(pic, photos, time=(19, 46, 0), **o):
     """Both rooms, as if somebody had sawn the house open."""
     room_b(pic, photos, time=time, walls=("back", "left", "right"), blinds=None, monitor=False)
-    room_r(pic, walls=("back", "left", "right"), moon=False)
+    room_r(pic, walls=("back", "left", "right"), moon=False, **o)
     box(pic, (-0.10, 0, 1.54), (0.10, TOP, 1.62), "cut")
     for y0, y1 in ((-1.2, 0.0), (TOP, TOP + 1.2)):
         box(pic, (-4, y0, -1.7), (4, y1, 1.60), "cut")

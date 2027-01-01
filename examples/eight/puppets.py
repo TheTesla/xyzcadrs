@@ -215,6 +215,7 @@ class Puppet:
         self.mouth_size = (w, h, y - h * 0.40, z)
 
     mouth_scale = 1.0
+    tongue = (0.86, 0.050)                              # how far down, how far back
 
     def front(self, x, y):
         return 0.018
@@ -224,7 +225,7 @@ class Puppet:
         if self.pose.open > 0.12:
             t = self.new(self.head)
             t.egg((w * 0.72, 0.016, 0.03), "teeth", (0, y + h * 0.86, z - 0.040))
-            t.egg((w * 0.58, 0.016, 0.028), "tongue", (0, y - h * 0.86, z - 0.050))
+            t.egg((w * 0.58, 0.016, 0.028), "tongue", (0, y - h * self.tongue[0], z - self.tongue[1]))
 
     def eyes(self):
         b, p, new = self.body, self.pose, self.new
@@ -657,6 +658,7 @@ class Mia(Puppet):
                 lower=0.14, head=(0.152, 0.150, 0.146), skin="skin_m", iris="iris_brown", eyes=(0.054, 0.006, 0.044),
                 mouth=-0.078, foot=0.06, hand=0.72, thick=0.86)
     wag = 0.0
+    tongue = (0.84, 0.046)
 
     def nose(self, t):
         t.egg((0.021, 0.019, 0.021), self.body.skin, (0, -0.030, self.skin_at(0, -0.03) + 0.010), k=0.012)
@@ -671,7 +673,7 @@ class Mia(Puppet):
             # One of the front teeth is missing.
             t.box((w * 0.50, 0.020, 0.014), "teeth", (-w * 0.28, y + h * 0.84, z - 0.026), round=0.005)
             t.box((w * 0.24, 0.020, 0.014), "teeth", (w * 0.56, y + h * 0.84, z - 0.030), round=0.005)
-            t.egg((w * 0.56, 0.014, 0.024), "tongue", (0, y - h * 0.84, z - 0.046))
+            t.egg((w * 0.56, 0.014, 0.024), "tongue", (0, y - h * self.tongue[0], z - self.tongue[1]))
 
     def hair(self):
         new = self.new

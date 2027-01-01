@@ -1,0 +1,43 @@
+Herbert Brömmel hört alles durch die Wand. Und versteht alles falsch.
+Eine Krimikomödie mit Puppen über Nachbarn, Vorurteile und verdächtig viel Kuchen.
+
+Nebenan wohnt Ruth Blum, 81, Jüdin, und schraubt an Motorrädern. Über ihm wohnen Tom und Emil, verheiratet, mit Kind, mit Lastenrad und immer gut gelaunt. Seit einer Woche stecken die alle unter einer Decke. Für Brömmel, 35 Jahre bei der Bahn, ist das kein Zufall. Er schreibt alles mit und schickt es Leuten im Internet, die er noch nie gesehen hat. Bis sie antworten: Wir kommen.
+
+Der Film lacht über eine Verschwörungserzählung, nie über die Menschen, um die es darin geht. Und er nimmt ernst, was passieren kann, wenn jemand aufschreibt, wer wo wohnt.
+
+Untertitel: Deutsch und Englisch. English subtitles available.
+
+KAPITEL
+00:00 Kastanienweg 8
+00:24 Der Verdacht
+01:20 Die Wand
+02:07 Der Spion
+02:18 Die Adresse
+02:47 Die Beweise
+03:13 Der Leuchter
+04:56 Um acht
+05:44 Die Haustür
+06:47 Die Lichter
+07:22 Überraschung
+07:51 Das Fest
+08:24 Das achte Licht
+08:56 Billings
+
+WAS DARAN WAHR IST
+Figuren und Handlung sind erfunden. Billings nicht: Im Dezember 1993 flog dort, in Montana, ein Stein in ein Kinderzimmer, weil im Fenster ein Chanukka-Leuchter zu sehen war. Die Zeitung druckte einen Leuchter zum Ausschneiden, und Tausende Nachbarn, die selbst nicht jüdisch waren, hängten ihn in ihre Fenster.
+https://dailymontanan.com/2023/12/12/the-christmas-menorahs-story-of-love-and-courage-republished-on-30th-anniversary-of-antisemitism-in-billings/
+Die acht Fenster im Film haben die Farben der ersten Regenbogenfahne von 1978.
+https://glbthistory.org/rainbow-flag
+
+HILFE IN DEUTSCHLAND
+Beratung nach rechter, rassistischer, antisemitischer und queerfeindlicher Gewalt: https://verband-brg.de
+Antisemitismus melden: https://report-antisemitism.de
+Opfer-Telefon des Weißen Rings: 116 006
+In Gefahr: 110
+
+WIE ER GEMACHT IST
+Jede Figur, jede Tasse und jede Schneeflocke ist eine Formel. Es gibt kein fertiges 3D-Modell und kein Foto. Auch die Geräusche sind berechnet, vom Schritt im Schnee bis zum Schnurren des Katers. Die Musik besteht aus einer einzigen Melodie mit acht Tönen, einem für jedes Fenster. Solange es bei Brömmel dunkel bleibt, fehlt der achte.
+Die Stimmen sind künstlich und gehören niemandem. Drehbuch, Bild, Musik und Ton sind mit Hilfe von KI entstanden.
+Der Film gehört zu xyzcadrs, einem freien Projekt für Geometrie aus Formeln: https://github.com/TheTesla/xyzcadrs
+
+#Kurzfilm #Puppenfilm #Vielfalt

@@ -1,0 +1,41 @@
+Herbert Brömmel hears everything through his wall. And gets all of it wrong.
+A crime comedy with puppets about neighbours, prejudice and a suspicious amount of cake. In German, with English subtitles.
+
+Next door lives Ruth Blum, 81, who is Jewish and works on motorcycles. Upstairs live Tom and Emil, married, with a child, a cargo bike and always in a good mood. For a week now they have all been up to something. Brömmel, 35 years with the railways, knows that this is no coincidence. He writes everything down and sends it to people on the internet he has never met. Until they answer: We are coming.
+
+The film laughs at a conspiracy theory, never at the people it is about. And it takes seriously what can happen when somebody writes down who lives where.
+
+CHAPTERS
+00:00 Kastanienweg 8
+00:24 The Suspicion
+01:20 The Wall
+02:07 The Spyhole
+02:18 The Address
+02:47 The Evidence
+03:13 The Menorah
+04:56 At Eight
+05:44 The Front Door
+06:47 The Lights
+07:22 Surprise
+07:51 The Party
+08:24 The Eighth Light
+08:56 Billings
+
+WHAT IS TRUE
+Characters and plot are invented. Billings is not: in December 1993 a stone flew into a child's bedroom in Billings, Montana, because a Hanukkah menorah could be seen in the window. The local paper printed a menorah to cut out, and thousands of neighbours who were not Jewish themselves put it in their windows.
+https://dailymontanan.com/2023/12/12/the-christmas-menorahs-story-of-love-and-courage-republished-on-30th-anniversary-of-antisemitism-in-billings/
+The eight windows in the film have the colours of the first rainbow flag of 1978.
+https://glbthistory.org/rainbow-flag
+
+HELP IN GERMANY
+Counselling after right-wing, racist, antisemitic and anti-queer violence: https://verband-brg.de
+Report antisemitism: https://report-antisemitism.de
+Victims' helpline of the Weisser Ring: 116 006
+In danger: 110
+
+HOW IT IS MADE
+Every puppet, every cup and every snowflake is a formula. There is no ready-made 3D model and no photograph. The noises are computed as well, from the footstep in the snow to the purring of the cat. The music is one single tune of eight notes, one for each window. As long as Brömmel's window stays dark, the eighth is missing.
+The voices are synthetic and belong to nobody. Screenplay, picture, music and sound were made with the help of AI.
+The film is part of xyzcadrs, a free project for geometry made of formulas: https://github.com/TheTesla/xyzcadrs
+
+#shortfilm #puppetanimation #diversity
