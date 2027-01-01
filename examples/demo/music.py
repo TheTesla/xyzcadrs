@@ -751,7 +751,7 @@ def second_drop(kit):
 
 def ending(kit):
     """160 to 180: the last chord, a leak, and the name."""
-    put("fx", boom(3.6, 100, 28), 160, 1.6)
+    put("fx", boom(2.4, 100, 30), 160, 1.6)
     put("drums", kit["crash"], 160, 1.1)
     put("kick", kit["kick"], 160)
     KICKS.append(160)
@@ -763,8 +763,8 @@ def ending(kit):
     put("sub", sub(32, 3.0) * np.linspace(1, 0, int(3.0 * BEAT)) ** 1.5, 160, 0.9)
     for i, note in enumerate((80, 84, 87, 92)):
         put("bells", bell(note, 3.6), 160 + 0.02 * i, 0.9, 0.3 * (i - 1.5))
-    put("solo", squeal(0.72), 163.5, 0.5, 0.35)
-    put("solo", leak(2.4), 164.2, 0.95)
+    put("solo", squeal(0.72), 163.5, 0.7, 0.5)
+    put("solo", leak(3.1), 164.2, 1.9)
     # Light off.
     put("solo", key(1.0, 2), script.BLACK, 1.2)
     put("solo", kick(0.3, 70, 0.6), script.BLACK, 0.25)
@@ -957,7 +957,7 @@ def mix():
     total = total[:, :N]
     at, level = zip(*LEVEL)
     total *= 10 ** (np.interp(np.arange(N) / BEAT, at, level) / 20)
-    total = shelf(shelf(total, 90, -1.5, "low"), 2500, 3.0, "high")
+    total = shelf(shelf(shelf(total, 90, -1.5, "low"), 2500, 3.0, "high"), 11000, -5.0, "high")
     # A little warmth, then as loud as it should be.
     total = np.tanh(total * 1.25) / 1.25
     dry = total

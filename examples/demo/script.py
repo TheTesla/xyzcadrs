@@ -71,10 +71,10 @@ FACTS_END = 119.5
 # ---- the balloons
 POPS = [(128.0 + i, c) for i, c in enumerate("xyzcadrs")]
 POPS_END = 136.0
-NOTE = (137.0, "geometry: xyzcadrs   cloth: blender", 143.0)
+NOTE = (137.0, "geometry {d:=} {r:x}{g:y}{b:z}{t:cad}{o:rs}    cloth {d:=} {o:blender}", 143.0)
 
 # ---- the end, on black
-BLACK = 167.5
+BLACK = 167.75
 NAME = [(168.5 + 0.25 * i, c, k) for i, (c, k) in enumerate(zip("xyzcadrs", ["r", "g", "b", "t", "t", "t", "o", "o"]))]
 CREDITS = [(171.0, "picture = f({r:x}, {g:y}, {b:z}, {t:t})"), (172.0, "  sound = f({t:t})")]
 LINK = (173.5, "github.com/TheTesla/xyzcadrs")

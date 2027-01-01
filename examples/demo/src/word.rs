@@ -238,17 +238,26 @@ fn act(i: usize, t: f64, (x, k): (f32, f32)) -> Option<Act> {
             size = size.map(|x| x * (1.0 + 0.05 * trouble));
         } else {
             let a = s - 0.7;
-            // Up, round and round like a pinwheel, past the eye and away.
+            // Up, round and round like a pinwheel, and then straight past the eye.
             let soft = |x: f32| ease(x.clamp(0.0, 1.0));
             let w = 3.3 * a + 0.30 * (6.0 * a).sin();
-            let (r, end) = (0.95 * soft(a / 0.7), (a - 2.15).max(0.0));
+            let r = 0.95 * soft(a / 0.7) * (1.0 - 0.85 * soft((a - 1.4) / 0.9));
             yaw = 0.50 * (1.7 * w).sin();
             lean = 1.4 * w;
             let half = 0.5 * TALL;
+            let free = [
+                x - 1.55 * a + r * 1.3 * (w.cos() - 1.0),
+                -0.75 * a - 0.22 * a * a,
+                half + 2.0 * soft(a / 1.3) + r * w.sin(),
+            ];
+            // Just right of the camera. First it finds the way, then it gets fast.
+            let past = [-0.28, -8.95, 1.12];
+            let f = ((a - 1.35) / 1.75).clamp(0.0, 1.0);
+            let (side, along) = (1.0 - (1.0 - f) * (1.0 - f), f * f * (1.45 - 0.45 * f));
             let middle = [
-                x - 1.55 * a + r * 1.3 * (w.cos() - 1.0) + 3.4 * end * end,
-                -0.75 * a - 0.22 * a * a - 3.4 * end * end,
-                half + 2.0 * soft(a / 1.3) + r * w.sin() + 0.5 * end * end,
+                mix(free[0], past[0], side),
+                mix(free[1], past[1], along),
+                mix(free[2], past[2], side),
             ];
             // It turns around its middle and not around its foot.
             place = add(middle, [

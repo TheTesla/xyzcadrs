@@ -41,6 +41,11 @@ def text(x, y, size, letters, weight="Medium", alpha=1.0, select=(0, 0), cursor=
     return round(x * 8) / 8, round(y * 8) / 8, round(size * 8) / 8, letters, weight, round(alpha, 2), select, cursor
 
 
+def shade(x0, y0, x1, y1, alpha):
+    """A dark patch with soft edges, for text on bright pictures."""
+    return "shade", x0, y0, round(x1), y1, round(alpha, 2)
+
+
 def blink(t):
     """The cursor beats with the music."""
     return t % 1.0 < 0.55
@@ -116,7 +121,7 @@ def facts(t):
         k = int((t - b) / 0.0625) + 1
         if k <= 0:
             continue
-        shown = [(c, script.COLORS["d"]) for c in name[:k]]
+        shown = [(c, GREY) for c in name[:k]]
         y = BASE - 58 * (len(script.FACTS) - 1 - i)
         out.append(text(LEFT, y, SIZE, shown, alpha=alpha, cursor=t < b + 1))
         if t >= b + 1:
@@ -146,7 +151,7 @@ def note(t):
     if not a <= t < b:
         return []
     alpha = smooth(t, a, a + 0.5) * (1 - smooth(t, b - 0.5, b))
-    return [text(LEFT, BASE, 30, [(c, GREY) for c in words], alpha=alpha)]
+    return [text(LEFT, BASE, 32, script.letters(words), alpha=alpha)]
 
 
 def ending(t):
@@ -171,14 +176,34 @@ def ending(t):
 
 
 def written(t):
-    """Everything that is to be read at beat t."""
-    return tuple(x for part in (opening, code, counter, facts, pops, note, ending) for x in part(t))
+    """Everything that is to be read at beat t, with shades below it."""
+    out = []
+    for part in (opening, code, counter, facts, pops, note, ending):
+        items = part(t)
+        line = [i for i in items if i[1] == BASE and i[0] == LEFT]
+        if part is facts and items:
+            out.append(shade(-80, 740, 480, 1160, 0.66 * items[0][5] * smooth(t, script.FACTS[0][0], script.FACTS[0][0] + 1)))
+        elif line and t < script.BLACK:
+            # As wide as the text, in steps so that it can be reused.
+            wide = LEFT + np.ceil(len(line[0][3]) / 8) * 8 * ADVANCE * line[0][2]
+            out.append(shade(-80, 936, wide, 1160, 0.42 * line[0][5]))
+        out += items
+    return tuple(out)
 
 
 # ------------------------------------------------------------- drawing
 @functools.lru_cache(64)
 def drawn(item, scale):
     """(x, y, light, cover) of one text: what it adds and what it hides."""
+    if item[0] == "shade":
+        _, x0, y0, x1, y1, alpha = item
+        r = 55 * scale
+        left, top = int(x0 * scale - 3 * r), int(y0 * scale - 3 * r)
+        W, H = int((x1 - x0) * scale + 6 * r), int((y1 - y0) * scale + 6 * r)
+        mask = Image.new("L", (W, H))
+        ImageDraw.Draw(mask).rectangle((3 * r, 3 * r, W - 3 * r, H - 3 * r), fill=255)
+        cover = np.asarray(mask.filter(ImageFilter.GaussianBlur(r)), np.float32)[..., None] / 255 * alpha
+        return left, top, np.zeros((H, W, 3), np.float32), cover
     x, y, size, letters, weight, alpha, select, cursor = item
     wide = ADVANCE * size
     room = 46 * scale

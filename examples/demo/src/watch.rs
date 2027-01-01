@@ -174,7 +174,7 @@ impl Watch {
         // ---- exploded view
         let back = ramp(t, 125.6, 127.0);
         let back = 1.0 - back * back * back;
-        let up = |a: f64, h: f32| h * out(ramp(t, a, a + 3.4)) * back;
+        let up = |a: f64, h: f32| 0.85 * h * out(ramp(t, a, a + 3.0)) * back;
         let lift = if !(120.0..127.0).contains(&t) {
             Lift::default()
         } else {
@@ -218,10 +218,10 @@ impl Watch {
         } else {
             let k = u(120.0, 127.0);
             let a = -1.15 + 1.5 * k + 1.3 * k * k * k;
-            let rise = glide(t, 120.0, 123.5) * (1.0 - ease(ramp(t, 125.4, 127.2)));
-            let d = mix(15.5, 27.5, rise);
-            let pos = [d * a.cos(), d * a.sin(), mix(19.0, 13.5, rise)];
-            let aim = [0.0, 0.0, mix(0.6, 5.6, rise)];
+            let rise = glide(t, 120.0, 122.8) * (1.0 - ease(ramp(t, 125.4, 127.2)));
+            let d = mix(15.5, 33.0, rise);
+            let pos = [d * a.cos(), d * a.sin(), mix(19.0, 12.0, rise)];
+            let aim = [0.0, 0.0, mix(0.6, 4.9, rise)];
             (Cam::new(pos, aim, 38.0).lens(0.06, 0.0), 90.0)
         };
         let p = pulse(t, 1.0, 3.0);

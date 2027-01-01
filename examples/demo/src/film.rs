@@ -248,7 +248,7 @@ impl Film {
                     }
                 }
                 let dim = (1.0 - d.vignette * r2).max(0.0).powi(2) * d.exposure * (1.0 + 9.0 * d.flash * d.flash);
-                let veil = 3.0 * d.flash.powi(4);
+                let veil = 9.0 * d.flash.powi(6);
                 let t = agx(c.map(|v| v * dim + veil), d.saturation);
                 let id = (y * w + x) as u32;
                 for k in 0..3 {
