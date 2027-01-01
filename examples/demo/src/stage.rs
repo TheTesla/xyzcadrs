@@ -1,11 +1,13 @@
 //! Act 1: three axes, one line of code, and what becomes of it.
 
 use crate::beat::{ease, glide, hit, mix, out, pulse, ramp, spring};
-use crate::march::{pixel, unit, Cam, Lamp, Scene, Surf, P3};
+use crate::march::{add, mix3, pixel, unit, Cam, Lamp, Scene, Surf, P3};
 use crate::shapes::{cube, gyroid, melt, sponge};
 use crate::simd::{turn, v, F, V};
 
 pub const FLOOR: f32 = -1.32;
+/// Distance of the copies in the lattice.
+const GAP: f32 = 3.0;
 pub const RED: P3 = [1.0, 0.035, 0.02];
 pub const GREEN: P3 = [0.04, 1.0, 0.10];
 pub const BLUE: P3 = [0.05, 0.16, 1.0];
@@ -68,8 +70,12 @@ pub fn laser(o: V, d: V, far: F, before: F, axis: usize, (from, to): (f32, f32),
     let over = s - s.clamp(from, to);
     let r2 = q1 * q1 + q2 * q2 + over * over;
     let w = ((t + before) * 0.0011).max(width);
-    (r2 / (w * w) * -1.0).exp() * 9.0 + w * 0.10 / (r2 + 0.02)
+    let fade = (1.0 - s * s * (1.0 / (REACH * REACH))).sat();
+    ((r2 / (w * w) * -1.0).exp() * 9.0 + w * 0.10 / (r2 + 0.02)) * (fade * fade)
 }
+
+/// Lasers are invisible beyond this distance from the origin.
+const REACH: f32 = 44.0;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Kind {
@@ -159,7 +165,7 @@ impl Stage {
             if t < shot {
                 (0.0, 0.0, 0.0)
             } else {
-                (-26.0, -26.0 + 52.0 * head, power * calm + again)
+                (-REACH, REACH * (2.0 * head - 1.0), power * calm + again)
             }
         });
         // Each bass drum sends a ring over the floor.
@@ -174,23 +180,32 @@ impl Stage {
 
         // ---- camera
         let u = t as f32;
-        let turn = -1.12 + 0.055 * (u - 8.0) + 0.5 * glide(t, 16.0, 40.0) + 0.35 * glide(t, 40.0, 60.0);
-        let away = mix(6.4, 4.7, glide(t, 2.0, 15.0)) - 0.55 * glide(t, 40.0, 59.0)
-            + 15.0 * glide(t, 59.9, 62.6).powf(1.4);
+        let turn = -1.12 + 0.055 * (u.min(40.0) - 8.0) + 0.5 * glide(t, 16.0, 40.0)
+            - 0.36 * glide(t, 39.0, 44.0)
+            - 2.15 * glide(t, 46.0, 62.0);
+        let away = mix(6.4, 4.7, glide(t, 2.0, 15.0)) - 0.45 * glide(t, 40.0, 44.0) + 0.2 * glide(t, 47.0, 58.0)
+            + 9.0 * glide(t, 59.9, 62.0);
         let high = mix(0.9, 1.25, glide(t, 4.0, 16.0))
             + 0.35 * (0.21 * u).sin() * ramp(t, 16.0, 20.0)
-            + 5.5 * glide(t, 60.0, 62.8);
-        let mut pos = [away * turn.cos(), away * turn.sin(), high];
-        let mut aim = [0.0, 0.0, -0.12 + 0.12 * ramp(t, 60.0, 62.0)];
-        // The last beat: straight into the middle.
-        let dive = ramp(t, 63.0, 64.0).powi(3);
-        pos = crate::march::mix3(pos, [0.0, -1.2, 0.0], dive);
-        aim = crate::march::mix3(aim, [0.0, 0.0, 0.0], dive);
+            + 0.75 * glide(t, 40.0, 44.0)
+            + 0.3 * glide(t, 46.0, 52.0)
+            + 4.0 * glide(t, 59.9, 62.0);
+        let orbit = [away * turn.cos(), away * turn.sin(), high];
+        // In the lattice the way leads along the gaps between the copies.
+        const MID: f32 = GAP / 2.0;
+        let gap = [MID, mix(-10.9, -5.0 * MID, glide(t, 61.6, 63.2)), 3.0 * MID];
+        let pos = mix3(orbit, gap, glide(t, 60.8, 62.0));
+        let aim = mix3([0.0, 0.0, 0.0], [MID, 6.0, 3.0 * MID], glide(t, 61.9, 63.2));
+        // The last beat: in front of a hole and straight into it.
+        let side = glide(t, 63.15, 63.55);
+        let dive = ramp(t, 63.5, 64.0).powi(2);
+        let way = [-MID * side, 1.5 * dive, -MID * side];
+        let (pos, aim) = (add(pos, way), add(aim, way));
         let kick = if (16.0..60.0).contains(&t) { 0.5 * pulse(t, 1.0, 6.0) } else { 0.0 };
-        let cam = Cam::new(pos, aim, 34.0 - kick + 14.0 * ramp(t, 60.0, 63.0))
-            .lens(0.022, (away - 0.75).max(0.5));
+        let wide = 34.0 - kick + 24.0 * ease(ramp(t, 60.0, 62.5)) + 44.0 * ramp(t, 63.4, 64.0).powi(2);
+        let cam = Cam::new(pos, aim, wide).lens(mix(0.022, 0.0, glide(t, 60.0, 61.0)), (away - 0.75).max(0.5));
 
-        let light = mix(0.0, 1.0, glide(t, 11.6, 13.0));
+        let light = mix(0.0, 1.0, glide(t, 11.6, 13.0)) * mix(1.0, 0.30, glide(t, 60.2, 61.6));
         let key = 2.4 * light;
         let mut lamps = vec![
             Lamp::far([-0.55, -0.5, 0.9], [key, key * 0.96, key * 0.9], 0.10),
@@ -203,12 +218,12 @@ impl Stage {
         }
         Stage {
             t,
-            tiny: 1.6 * pixel(cam.fov),
+            tiny: if t < 60.0 { 1.6 } else { 2.6 } * pixel(cam.fov),
             cam,
             lamps,
             shape,
             size,
-            spin: (0.34 * u + 0.8 * ease(ramp(t, 40.0, 41.0))).sin_cos(),
+            spin: spin(u).sin_cos(),
             tilt: (0.42 * (0.37 * u).sin() * (1.0 - glide(t, 39.0, 41.0))).sin_cos(),
             phase: u,
             wave: 1.0 + 0.6 * pulse(t, 1.0, 4.0),
@@ -231,7 +246,6 @@ impl Stage {
         let mut size = F::from(self.size);
         if self.copies[0] > 0.0 {
             // Endless rows: only the nearest copy counts.
-            const GAP: f32 = 3.0;
             let cell = |x: F, n: f32| {
                 let i = (x * (1.0 / GAP)).round().clamp(-n.ceil(), n.ceil());
                 (x - i * GAP, (n + 1.0 - i.abs()).sat())
@@ -246,6 +260,26 @@ impl Stage {
         let (y, z) = turn(q.y, q.z, self.tilt);
         let (x, y) = turn(q.x, y, self.spin);
         (v(x, y, z) * (1.0 / self.size), size)
+    }
+
+    /// Directions in the system that turns with the thing, and back.
+    #[inline(always)]
+    fn inward(&self, d: V) -> V {
+        if self.copies[0] > 0.0 {
+            return d;
+        }
+        let (y, z) = turn(d.y, d.z, self.tilt);
+        let (x, y) = turn(d.x, y, self.spin);
+        v(x, y, z)
+    }
+    #[inline(always)]
+    fn outward(&self, d: V) -> V {
+        if self.copies[0] > 0.0 {
+            return d;
+        }
+        let (x, y) = turn(d.x, d.y, (-self.spin.0, self.spin.1));
+        let (y, z) = turn(y, d.z, (-self.tilt.0, self.tilt.1));
+        v(x, y, z)
     }
 
     /// Smallest detail worth drawing at a point, in local units.
@@ -291,7 +325,6 @@ impl Stage {
 
     #[inline(always)]
     fn sponge(&self, p: V, tiny: F) -> (F, F) {
-        const HALF: f32 = 0.86;
         let q = p * (1.0 / HALF);
         let a = q.abs();
         let solid = cube(q, [1.0; 3], 0.022);
@@ -314,6 +347,29 @@ impl Stage {
         (d * HALF, level)
     }
 }
+
+/// Angle of the thing: from beat 38 to 43 it swings in line with the axes.
+fn spin(u: f32) -> f32 {
+    const PACE: f32 = 0.34;
+    let (a, b) = (38.0, 43.0);
+    if u < a {
+        return PACE * u;
+    }
+    let goal = 10.0 * std::f32::consts::FRAC_PI_2;
+    let x = ((u - a) / (b - a)).min(1.0);
+    let (x2, x3) = (x * x, x * x * x);
+    let start = PACE * a;
+    (2.0 * x3 - 3.0 * x2 + 1.0) * start + (x3 - 2.0 * x2 + x) * (b - a) * PACE + (3.0 * x2 - 2.0 * x3) * goal
+}
+
+/// Light of hot metal, 1 = just cut.
+#[inline(always)]
+fn ember(h: F) -> V {
+    v(h * 3.6, h * h * 1.15, h * h * h * 0.35)
+}
+
+/// Half the size of the cube.
+const HALF: f32 = 0.86;
 
 /// Number of the beat in which ball `i` joins.
 fn first(i: usize) -> usize {
@@ -344,7 +400,14 @@ impl Scene for Stage {
         } else {
             self.kind(a, q, tiny).mix(self.kind(b, q, tiny), m) * 0.8
         };
-        d * size
+        let mut d = d * size;
+        for (x, n) in [p.x, p.y, p.z].into_iter().zip(self.copies) {
+            if n > 0.0 {
+                // A larger copy may wait behind the border of the cell.
+                d = d.min(GAP * 0.5 - x.wrap(GAP).abs() + 0.58);
+            }
+        }
+        d
     }
 
     #[inline(always)]
@@ -383,7 +446,7 @@ impl Scene for Stage {
         let w = weight(Kind::Sponge);
         if w > 0.0 {
             let (_, level) = self.sponge(q, self.tiny(p, size));
-            let mut c = v(0.30, 0.31, 0.34);
+            let mut c = v(0.52, 0.53, 0.56);
             let mut g = none;
             // Deep inside there is light.
             let deep = (q.dot(q) * -1.9).exp();
@@ -392,16 +455,39 @@ impl Scene for Stage {
             for (i, k) in paint.iter().enumerate() {
                 let here = level.gt(i as f32 + 0.5) & level.lt(i as f32 + 1.5);
                 c = here.pick3((*k).into(), c);
-                let (light, f) = if i == 0 {
-                    // The color of the axis that has just been drilled.
-                    let k = (self.t - 44.0).clamp(0.0, 2.0).floor();
-                    (AXES[k as usize], 7.0 * hit(self.t, 44.0 + k, 1.1))
-                } else {
-                    (*k, 2.2 * self.fresh[i + 1])
-                };
-                g = here.pick3(V::from(light) * (deep * f) + V::from(*k) * (deep * 0.9 + 0.02), g);
+                let f = if i == 0 { 0.0 } else { 2.2 * self.fresh[i + 1] };
+                g = here.pick3(V::from(*k) * (deep * (0.9 + f) + 0.02), g);
             }
-            blend(&mut s, w, c, level.gt(0.5).pick(0.22, 0.30), g);
+            // Walls that have just been cut glow and cool down.
+            let a = q.abs() * (1.0 / HALF);
+            let bars = [a.y.max(a.z), a.z.max(a.x), a.x.max(a.y)];
+            for (i, bar) in bars.into_iter().enumerate() {
+                let heat = hit(self.t, 44.0 + i as f64, 0.62);
+                if heat > 0.02 {
+                    let wall = level.gt(0.5) & level.lt(1.5) & (bar - self.drill[i] / 3.0).abs().lt(0.012);
+                    let inner = 1.0 - a.x.max(a.y).max(a.z).sq() * 0.45;
+                    g += wall.pick3(ember(inner * (1.25 * heat)), none);
+                }
+            }
+            // Traces of the milling cutter on the faces.
+            let skin = level.lt(0.5);
+            if skin.any() {
+                let m = self.inward(n);
+                let (ax, ay, az) = (m.x.abs(), m.y.abs(), m.z.abs());
+                let (on_x, on_z) = (ax.gt(ay.max(az)), az.gt(ax.max(ay)));
+                let along = on_x.pick(q.y, q.x);
+                let across = on_z.pick(q.y, q.z);
+                const LANE: f32 = 0.344;
+                let b = across.wrap(LANE);
+                let root = (0.22 * 0.22 - b * b).max(1e-4).sqrt();
+                let foot = (p - V::from(self.cam.pos)).len() * self.tiny;
+                let fine = (1.0 - foot * (1.3 / 0.020)).sat();
+                let wave = ((along - root) * (F::TAU / 0.020)).sin() * (fine * 0.050) + b * (0.22 * fine);
+                let (da, db) = (wave, wave * b / root);
+                let shift = on_x.pick3(v(0.0, da, db), on_z.pick3(v(da, db, 0.0), v(da, 0.0, db)));
+                s.normal = skin.pick3((n + self.outward(shift) * w).unit(), s.normal);
+            }
+            blend(&mut s, w, c, level.gt(0.5).pick(0.22, 0.17), g);
         }
         // ---- floor with the grid of a CAD window
         let down = p.z.lt(FLOOR + 1e-3);

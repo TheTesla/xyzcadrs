@@ -2,8 +2,8 @@
 //! as many teeth as it needs to mesh with the next one.
 
 use crate::beat::{ease, glide, mix, out, pulse, ramp};
-use crate::march::{add, mix3, mul, pixel, Cam, Lamp, Scene, Surf, P3};
-use crate::simd::{turn, turn16, v, F, M, V};
+use crate::march::{mix3, mul, pixel, Cam, Lamp, Scene, Surf, P3};
+use crate::simd::{turn, v, F, M, V};
 use crate::stage::{film, softbox};
 
 type P2 = [f32; 2];
@@ -52,13 +52,13 @@ const BRIDGE: (f32, f32) = (1.62, 2.34);
 const PIVOTS: [P2; 6] = [CENTRE.at, THIRD.at, FOURTH.at, ESCAPE, BALANCE, [-6.9, 5.6]];
 /// Place and direction of the slot.
 const SCREWS: [(P2, f32); 9] = [
-    ([8.35, 3.55], 0.4),
+    ([8.35, 3.50], 0.4),
     ([8.75, -0.62], 1.3),
-    ([7.85, -4.05], 2.2),
+    ([8.35, -3.20], 2.2),
     ([-7.9, -1.1], 0.9),
     ([-1.9, 8.35], 2.7),
     ([-8.1, 3.9], 1.8),
-    ([1.25, 3.25], 0.2),
+    ([1.45, 4.35], 0.2),
     ([-6.35, -6.35], 2.5),
     ([-7.55, -4.75], 1.1),
 ];
@@ -165,30 +165,32 @@ impl Watch {
         // The balance swings through the middle on every tick.
         let balance = 2.3 * (std::f64::consts::PI * n).sin() as f32;
         // In the exploded view the wheels run free.
-        let free = (t - 120.0).max(0.0) as f32;
+        let free = (t.min(127.0) - 120.0).max(0.0) as f32;
         let whirl = free * free * 0.11;
         let fourth = -escape * 8.0 / 60.0 + whirl * 1.7;
         let third = escape * 8.0 / 60.0 * 10.0 / 64.0 - whirl;
         let centre = -third * 10.0 / 72.0 + whirl * 0.7;
 
         // ---- exploded view
-        let up = |a: f64, h: f32| h * out(ramp(t, a, a + 3.2)) * (1.0 + 0.0 * free);
-        let lift = if t < 120.0 {
+        let back = ramp(t, 125.6, 127.0);
+        let back = 1.0 - back * back * back;
+        let up = |a: f64, h: f32| h * out(ramp(t, a, a + 3.4)) * back;
+        let lift = if !(120.0..127.0).contains(&t) {
             Lift::default()
         } else {
             Lift {
-                barrel: up(122.0, 1.3),
-                centre: up(122.0, 1.9),
-                fourth: up(121.75, 2.5),
-                third: up(121.5, 3.4),
-                escape: up(121.25, 3.0),
-                pallet: up(121.5, 2.4),
-                balance: up(121.0, 5.2),
-                bridge: up(120.75, 6.0),
-                ratchet: up(120.5, 7.6),
-                cock: up(120.5, 7.4),
-                jewels: up(120.25, 8.3),
-                screws: up(120.0, 9.8),
+                barrel: up(121.5, 1.3),
+                centre: up(121.25, 2.3),
+                fourth: up(121.25, 3.0),
+                escape: up(121.0, 3.5),
+                third: up(121.0, 4.1),
+                pallet: up(121.0, 4.2),
+                balance: up(120.75, 5.4),
+                bridge: up(120.5, 7.0),
+                cock: up(120.5, 8.6),
+                ratchet: up(120.25, 8.9),
+                jewels: up(120.25, 10.2),
+                screws: up(120.0, 11.8),
             }
         };
 
@@ -204,9 +206,9 @@ impl Watch {
             (Cam::new(pos, aim, 33.0).lens(0.16, mix(7.0, 6.7, k)), 40.0)
         } else if t < 112.0 {
             let k = u(104.0, 112.0);
-            let pos = mix3([8.6, -7.6, 4.4], [6.2, -6.4, 4.0], k);
-            let aim = mix3([4.6, -1.6, 1.6], [1.5, -2.4, 1.5], ease(k));
-            (Cam::new(pos, aim, 31.0).lens(0.17, mix(7.3, 6.3, ease(k))), 40.0)
+            let pos = mix3([4.6, -8.3, 5.0], [2.3, -8.5, 4.3], k);
+            let aim = mix3([2.6, -2.6, 1.2], [1.15, -3.55, 1.25], ease(k));
+            (Cam::new(pos, aim, 30.0).lens(0.13, 0.0), 40.0)
         } else if t < 120.0 {
             let k = u(112.0, 120.0);
             let a = -1.9 + 0.75 * k;
@@ -214,13 +216,13 @@ impl Watch {
             let pos = [d * a.cos(), d * a.sin(), mix(11.0, 19.0, ease(k))];
             (Cam::new(pos, [0.0, -0.4 + 0.4 * k, 1.0], 38.0).lens(0.10, 0.0), 70.0)
         } else {
-            let k = u(120.0, 128.0);
-            let a = -1.15 + 1.1 * k + 1.5 * k * k * k;
-            let rise = glide(t, 120.0, 124.0);
-            let d = mix(15.5, 24.0, rise) - 3.5 * k * k;
-            let pos = [d * a.cos(), d * a.sin(), mix(19.0, 11.0, rise)];
-            let aim = [0.0, 0.0, mix(1.0, 5.2, rise)];
-            (Cam::new(pos, aim, 38.0 + 6.0 * k).lens(0.06, 0.0), 80.0)
+            let k = u(120.0, 127.0);
+            let a = -1.15 + 1.5 * k + 1.3 * k * k * k;
+            let rise = glide(t, 120.0, 123.5) * (1.0 - ease(ramp(t, 125.4, 127.2)));
+            let d = mix(15.5, 27.5, rise);
+            let pos = [d * a.cos(), d * a.sin(), mix(19.0, 13.5, rise)];
+            let aim = [0.0, 0.0, mix(0.6, 5.6, rise)];
+            (Cam::new(pos, aim, 38.0).lens(0.06, 0.0), 90.0)
         };
         let p = pulse(t, 1.0, 3.0);
         let rush = glide(t, 124.0, 128.0);
@@ -396,32 +398,33 @@ impl Watch {
             let (x, y) = (p.x, p.y);
             let rim = r0(x, y) - 9.55;
             // The large one covers barrel and winding wheels.
-            let side = (x * 0.573_6 - y * 0.819_2) + 0.15;
-            let hole = 2.35 - ((x - 0.9).sq() + (y + 0.7).sq()).sqrt();
+            let side = x * 0.573_6 - y * 0.819_2 + 0.85;
+            let along = x * 0.237_4 - y * 0.971_6 + 2.66;
+            let side = flat_melt(side, along, 0.7);
             let nose = (x * x + y * y).sqrt() - 0.95;
-            let big = smooth_max(smooth_max(rim, side, 0.5), hole, 0.5);
+            let big = smooth_max(rim, side, 0.5);
             let big = flat_melt(big, nose, 0.9);
-            // Window over the barrel's teeth.
             put!(sink(big, half, zc, 0.13), 6);
             // Three fingers hold the train.
             let f1 = capsule(x, y, [9.0, 3.65], THIRD.at, 1.05, 0.72);
             let f2 = capsule(x, y, [9.2, -0.64], FOURTH.at, 0.95, 0.68);
-            let f3 = capsule(x, y, [8.4, -4.25], ESCAPE, 1.0, 0.62);
+            let f3 = capsule(x, y, [9.0, -3.25], ESCAPE, 0.85, 0.56);
             let root = (r0(x, y) - 9.0).abs() - 0.52;
-            let root = root.max(6.2 - x + y.abs() * 0.05);
-            let fingers = flat_melt(flat_melt(f1, f2, 0.5), flat_melt(f3, root, 0.9), 0.9);
+            let root = root.max((y - 0.2).abs() - 3.7).max(-x);
+            let fingers = flat_melt(flat_melt(f1, f2, 0.3), flat_melt(f3, root, 0.9), 0.9);
             let fingers = smooth_max(fingers, rim, 0.2);
             put!(sink(fingers, half, zc, 0.13), 6);
         }
         let zk = p.z - l.cock - 3.05;
-        if (zk.abs() - 0.3).lt(best).any() {
+        // The foot reaches from the plate to the top.
+        if ((zk + 1.225).abs() - 1.55).lt(best).any() {
             let (x, y) = (p.x, p.y);
             let arm = capsule(x, y, [-7.3, -5.75], BALANCE, 1.35, 0.72);
             let foot = capsule(x, y, [-6.35, -6.35], [-7.55, -4.75], 0.95, 0.95);
             let cock = smooth_max(flat_melt(arm, foot, 0.8), r0(x, y) - 9.55, 0.2);
             put!(sink(cock, 0.30, zk, 0.13), 6);
             let base = smooth_max(foot, r0(x, y) - 9.55, 0.2);
-            put!(sink(base, 1.25, p.z - l.cock * 0.985 - 1.55, 0.05), 6);
+            put!(sink(base, 1.25, zk + 1.5, 0.05), 6);
         }
 
         // ---- winding wheels on the bridge
@@ -496,7 +499,7 @@ fn smooth_max(a: F, b: F, k: f32) -> F {
 }
 
 impl Scene for Watch {
-    const FAR: f32 = 80.0;
+    const FAR: f32 = 90.0;
     const STEPS: usize = 130;
     const PACE: f32 = 0.9;
 
@@ -564,7 +567,7 @@ impl Scene for Watch {
             // Perlage: small circles brushed next to each other.
             let (cx, cy) = (p.x.wrap(0.62), (p.y + (p.x * (1.0 / 0.62)).round() * 0.31).wrap(0.62));
             let r = r0(cx, cy).max(1e-3);
-            let k = (r * 75.0).sin() * 0.10 * fade(0.084) + (r - 0.2) * 0.5;
+            let k = (r * 75.0).sin() * 0.055 * fade(0.084) + (r - 0.2) * 0.45;
             nn = base.pick3(v(n.x + cx / r * k, n.y + cy / r * k, n.z), nn);
         }
         let sun = (is(3.0) | is(10.0)) & flat;
@@ -598,7 +601,9 @@ impl Scene for Watch {
             + v(0.60, 0.76, 1.0) * left
             + v(1.0, 0.74, 0.50) * right
             + v(1.0, 0.95, 0.90) * front
-            + v(0.55, 0.62, 0.78) * (up * up * 0.10 + 0.012)
+            + v(0.55, 0.62, 0.78) * (up * up * 0.10 + 0.020)
+            // What comes back from the gold below.
+            + v(1.0, 0.74, 0.42) * ((1.0 - up).sq().sq() * 0.07)
     }
 
     #[inline(always)]

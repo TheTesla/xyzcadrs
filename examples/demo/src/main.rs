@@ -3,14 +3,18 @@
 mod beat;
 mod film;
 mod flight;
+mod foil;
 mod march;
+mod mesh;
 mod shapes;
 mod simd;
 mod stage;
 mod watch;
+mod word;
 
 use film::Develop;
 use march::{draw, Quality};
+use rayon::prelude::*;
 
 fn arg(name: &str) -> Option<String> {
     let args: Vec<String> = std::env::args().collect();
@@ -46,22 +50,102 @@ fn main() {
             }
             film::write_png(&args[1], w * cols, h * rows, &all);
         }
+        // demo film folder [first last]: segments of two seconds, those that
+        // are there already are kept.
+        "film" => {
+            let all = (beat::seconds(beat::BEATS) * fps).round() as usize;
+            let number = |i: usize| args.get(i).map(|a| a.parse::<usize>().unwrap());
+            let size = (2.0 * fps) as usize;
+            let (first, last) = (number(2).unwrap_or(0), number(3).unwrap_or(all.div_ceil(size)));
+            std::fs::create_dir_all(&args[1]).expect("cannot create the folder");
+            for part in first..last.min(all.div_ceil(size)) {
+                let path = format!("{}/{part:03}.mkv", args[1]);
+                if std::path::Path::new(&path).exists() {
+                    continue;
+                }
+                let t0 = std::time::Instant::now();
+                let now = format!("{path}.part");
+                let frames = part * size..((part + 1) * size).min(all);
+                let n = frames.len();
+                encode(&now, (w, h), fps, frames.map(|i| picture(beat::beat(i as f64 / fps), q, fps, i as u32)));
+                std::fs::rename(&now, &path).expect("cannot rename the segment");
+                println!("{path}: {:.2} s per picture", t0.elapsed().as_secs_f32() / n as f32);
+            }
+        }
         other => panic!("unknown command {other}"),
     }
 }
 
+/// Let ffmpeg store pictures, almost without loss.
+fn encode(path: &str, (w, h): (usize, usize), fps: f64, pictures: impl Iterator<Item = Vec<u8>>) {
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+    let mut child = Command::new("ffmpeg")
+        .args(["-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24"])
+        .args(["-s", &format!("{w}x{h}"), "-r", &fps.to_string(), "-i", "-"])
+        .args(["-c:v", "libx264", "-preset", "veryfast", "-crf", "10", "-pix_fmt", "yuv444p"])
+        .args(["-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709"])
+        .args(["-vf", "scale=out_color_matrix=bt709", "-f", "matroska", path])
+        .stdin(Stdio::piped())
+        .spawn()
+        .expect("cannot start ffmpeg");
+    let mut to = child.stdin.take().unwrap();
+    for rgb in pictures {
+        to.write_all(&rgb).expect("ffmpeg has stopped");
+    }
+    drop(to);
+    assert!(child.wait().unwrap().success(), "ffmpeg failed");
+}
+
 /// The picture at a beat, exposed for half the time until the next one.
 fn picture(b: f64, q: Quality, fps: f64, seed: u32) -> Vec<u8> {
+    let look = look(b);
+    if look.fade >= 1.0 {
+        return vec![0; q.width * q.height * 3];
+    }
     let open = beat::beat(0.5 / fps);
     let mut film = if b < 64.0 {
         show(b, open, q, seed, stage::Stage::at)
     } else if b < 96.0 {
         show(b, open, q, seed, flight::Flight::at)
-    } else {
+    } else if b < word::START {
         show(b, open, q, seed, watch::Watch::at)
+    } else {
+        show(b, open, q, seed, word::Word::at)
     };
     film.settle(q.samples);
-    film.develop(&Develop::default(), seed)
+    film.develop(&look, seed)
+}
+
+/// Flashes, glow and fades.
+fn look(t: f64) -> Develop {
+    use beat::{glide, hit, pulse, ramp};
+    let mut d = Develop::default();
+    let drop = (64.0..92.0).contains(&t) || (word::FULL..word::LAST).contains(&t);
+    let p = if drop { pulse(t, 1.0, 5.0) } else { 0.0 };
+    d.fringe = 1.0 + 5.0 * p;
+    d.exposure = 1.0 + 0.10 * p;
+    d.flash = 0.85 * hit(t, 64.0, 3.5) + 0.30 * ramp(t, 63.7, 64.0).powi(2) * if t < 64.0 { 1.0 } else { 0.0 }
+        + 0.90 * hit(t, word::START, 4.0)
+        + 0.30 * hit(t, word::FULL, 4.0)
+        + 0.30 * hit(t, 152.0, 4.0)
+        + 0.40 * hit(t, word::LAST, 2.5);
+    d.flash = d.flash.min(1.0);
+    (d.bloom, d.streak) = match t {
+        t if t < 64.0 => (0.075, 0.10),
+        t if t < 96.0 => (0.07, 0.06),
+        t if t < word::START => (0.055, 0.05),
+        _ => (0.085, 0.16),
+    };
+    d.fade = (1.0 - glide(t, 0.0, 1.5)).max(0.0);
+    if (96.0..word::START).contains(&t) {
+        // Out of the white noise into the silence, and dark before the drop.
+        d.fade = (1.0 - ramp(t, 96.0, 96.25)).max(glide(t, 127.45, 127.85));
+    }
+    if t >= word::BLACK {
+        d.fade = 1.0;
+    }
+    d
 }
 
 fn show<S: march::Scene>(
@@ -69,11 +153,11 @@ fn show<S: march::Scene>(
     open: f64,
     q: Quality,
     seed: u32,
-    at: impl Fn(f64) -> S,
+    at: impl Fn(f64) -> S + Sync,
 ) -> film::Film {
     let n = q.samples.min(8);
     let moment = |i: f64| at(start + open * i / n as f64);
-    let states: Vec<S> = (0..n).map(|i| moment(i as f64 + 0.5)).collect();
+    let states: Vec<S> = (0..n).into_par_iter().map(|i| moment(i as f64 + 0.5)).collect();
     let cams: Vec<_> = (0..=n).map(|i| moment(i as f64).cam()).collect();
     draw(&states, &cams, q, seed)
 }

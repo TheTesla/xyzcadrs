@@ -1,8 +1,8 @@
 //! Time is counted in beats; music and pictures share the numbers below.
 
 pub const BPM: f64 = 128.0;
-/// Length of the film: 44 bars and the last ring.
-pub const BEATS: f64 = 176.0;
+/// Length of the film: 45 bars.
+pub const BEATS: f64 = 180.0;
 
 pub fn beat(seconds: f64) -> f64 {
     seconds * BPM / 60.0

@@ -9,6 +9,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use rayon::prelude::*;
 
 use crate::film::Film;
+use crate::mesh::Hit;
 use crate::simd::{v, F, M, V};
 
 pub type P3 = [f32; 3];
@@ -207,11 +208,35 @@ pub trait Scene: Sync + Send {
     const PACE: f32 = 1.0;
     /// Mirrors reflect the scene and not only the sky.
     const MIRRORS: bool = true;
+    /// There are triangles too.
+    const TRIS: bool = false;
 
     fn cam(&self) -> Cam;
     /// Distance to the nearest surface, negative inside.
     fn dist(&self, p: V) -> F;
     fn surf(&self, p: V, n: V, view: V) -> Surf;
+    /// The same with everything that darkens corners.
+    fn bulk(&self, p: V) -> F {
+        self.dist(p)
+    }
+    /// Only what casts soft shadows.
+    fn veil(&self, p: V) -> F {
+        self.bulk(p)
+    }
+    /// Follow the rays to the field: the way, and whether they hit it. A
+    /// scene may know a shortcut.
+    fn trek(&self, o: V, d: V, near: f32, far: F, pixel: f32, steps: usize) -> (F, M)
+    where
+        Self: Sized,
+    {
+        march(self, o, d, near.into(), far, pixel, steps)
+    }
+    /// Let the rays hit triangles.
+    fn cast(&self, _o: V, _d: V, _near: f32, _on: M, _hit: &mut Hit) {}
+    /// What the triangles are made of.
+    fn skin(&self, _p: V, n: V, _view: V, _tag: F) -> Surf {
+        Surf::new(n, [0.5; 3], 0.0, 0.5)
+    }
     /// Light from a direction, blurred as a surface of this roughness does.
     fn sky(&self, d: V, rough: F) -> V;
     /// What is to be seen behind everything.
@@ -287,7 +312,7 @@ fn open<S: Scene>(s: &S, p: V, n: V, taps: usize) -> F {
     for i in 1..=taps {
         let h = reach * (i as f32 / taps as f32).powf(1.6);
         let q = p + n * h;
-        let mut r = s.dist(q);
+        let mut r = s.bulk(q);
         if let Some(z) = s.floor() {
             r = r.min(q.z - z);
         }
@@ -304,7 +329,7 @@ fn shadow<S: Scene>(s: &S, p: V, d: V, far: F, size: f32, steps: usize) -> F {
     let mut lit = F::from(1.0);
     let k = 1.0 / size.max(1e-3);
     for _ in 0..steps {
-        let r = s.dist(p + d * t) * S::PACE;
+        let r = s.veil(p + d * t) * S::PACE;
         lit = lit.min(r * k / t + 0.15);
         t += r.clamp(0.008, 0.9);
         if !(t.lt(far) & lit.gt(0.0)).any() {
@@ -368,36 +393,74 @@ fn mirror_share(f0: V, rough: F, nv: F) -> V {
     f0 * (a * -1.04 + r.z) + V::from([1.0; 3]) * (a * 1.04 + w).max(0.0)
 }
 
-/// Light along the rays and how far they go.
+/// What rays meet first: the field, triangles or the floor.
+struct Meet {
+    t: F,
+    hit: M,
+    tri: M,
+    normal: V,
+    tag: F,
+}
+
 #[inline(always)]
-fn trace<S: Scene>(s: &S, o: V, d: V, pixel: f32) -> (V, F) {
-    let far = F::from(S::FAR);
-    let (mut t, mut hit) = march(s, o, d, 0.01.into(), far, pixel, S::STEPS);
+fn meet<S: Scene>(s: &S, o: V, d: V, near: f32, far: F, pixel: f32, steps: usize) -> Meet {
+    let mut h = Hit::none(far);
+    if S::TRIS {
+        s.cast(o, d, near, M::ALL, &mut h);
+    }
+    let (mut t, mut hit) = s.trek(o, d, near, h.way, pixel, steps);
+    let mut tri = h.on & !hit;
+    t = tri.pick(h.way, t);
     if let Some(z) = s.floor() {
         let down = (F::from(z) - o.z) / d.z;
         let first = down.gt(0.0) & down.lt(t);
         t = first.pick(down, t);
         hit = hit | first;
+        tri = tri & !first;
     }
+    Meet { t, hit: hit | tri, tri, normal: h.normal, tag: h.tag }
+}
+
+/// What is there, `h` is the size of the smallest visible detail.
+#[inline(always)]
+fn stuff<S: Scene>(s: &S, m: &Meet, p: V, d: V, h: F) -> Surf {
+    let up = v(0.0, 0.0, 1.0);
+    let field = m.hit & !m.tri;
+    let mut out = Surf::new(up, [0.0; 3], 0.0, 1.0);
+    if field.any() {
+        let mut n = normal(s, p, h);
+        if let Some(z) = s.floor() {
+            n = p.z.lt(z + 1e-3).pick3(up, n);
+        }
+        out = s.surf(p, n, d);
+    }
+    if S::TRIS && m.tri.any() {
+        let n = m.tri.pick3(m.normal, up).unit();
+        let n = n.dot(d).gt(0.0).pick3(-n, n);
+        out = s.skin(p, n, d, m.tag).or(m.tri, out);
+    }
+    out
+}
+
+/// Light along the rays and how far they go.
+#[inline(always)]
+fn trace<S: Scene>(s: &S, o: V, d: V, pixel: f32) -> (V, F) {
+    let m = meet(s, o, d, 0.01, S::FAR.into(), pixel, S::STEPS);
     let mut color = s.backdrop(d);
-    if hit.any() {
-        let lit = surface(s, o, d, t, pixel);
-        color = hit.pick3(lit, color);
+    if m.hit.any() {
+        let lit = surface(s, o, d, &m, pixel);
+        color = m.hit.pick3(lit, color);
     }
-    let (clear, own) = s.air(t);
+    let (clear, own) = s.air(m.t);
     color = color * clear + own * (1.0 - clear);
-    (color + s.haze(o, d, t, 0.0.into()), t)
+    (color + s.haze(o, d, m.t, 0.0.into()), m.t)
 }
 
 #[inline(always)]
-fn surface<S: Scene>(s: &S, o: V, d: V, t: F, pixel: f32) -> V {
-    let p = o + d * t;
-    let h = (t * (pixel * 0.7)).max(1e-4);
-    let mut n = normal(s, p, h);
-    if let Some(z) = s.floor() {
-        n = p.z.lt(z + 1e-3).pick3(v(0.0, 0.0, 1.0), n);
-    }
-    let m = s.surf(p, n, d);
+fn surface<S: Scene>(s: &S, o: V, d: V, at: &Meet, pixel: f32) -> V {
+    let p = o + d * at.t;
+    let h = (at.t * (pixel * 0.7)).max(1e-4);
+    let m = stuff(s, at, p, d, h);
     let n = m.normal;
     let to_eye = -d;
     let nv = n.dot(to_eye).clamp(1e-3, 1.0);
@@ -409,24 +472,15 @@ fn surface<S: Scene>(s: &S, o: V, d: V, t: F, pixel: f32) -> V {
     let share = mirror_share(f0, m.rough, nv) * m.mirror;
     let r = d.mirror(n);
     let mut seen = s.sky(r, m.rough);
-    let worth = (share.max_part() * (1.0 - m.rough)).gt(0.06);
+    let worth = at.hit & (share.max_part() * (1.0 - m.rough)).gt(0.06);
     if S::MIRRORS && worth.any() {
         let from = p + n * (h * 3.0 + 1e-3);
         let far = worth.pick(S::FAR * 0.6, 0.0);
-        let (mut t2, mut hit) = march(s, from, r, 0.004.into(), far, pixel * 3.0, 56);
-        if let Some(z) = s.floor() {
-            let down = (F::from(z) - from.z) / r.z;
-            let first = worth & down.gt(0.0) & down.lt(t2);
-            t2 = first.pick(down, t2);
-            hit = hit | first;
-        }
+        let to = meet(s, from, r, 0.004, far, pixel * 3.0, 56);
+        let hit = worth & to.hit;
         if hit.any() {
-            let q = from + r * t2;
-            let mut n2 = normal(s, q, (t2 * (pixel * 3.0)).max(6e-4));
-            if let Some(z) = s.floor() {
-                n2 = q.z.lt(z + 1e-3).pick3(v(0.0, 0.0, 1.0), n2);
-            }
-            let m2 = s.surf(q, n2, r);
+            let q = from + r * to.t;
+            let m2 = stuff(s, &to, q, r, (to.t * (pixel * 3.0)).max(6e-4));
             let back = -r;
             let nv2 = m2.normal.dot(back).clamp(1e-3, 1.0);
             let g0 = V::from([0.04; 3]) * (1.0 - m2.metal) + m2.color * m2.metal;
@@ -436,11 +490,11 @@ fn surface<S: Scene>(s: &S, o: V, d: V, t: F, pixel: f32) -> V {
             far_side += s.sky(r.mirror(m2.normal), m2.rough.max(0.15))
                 * mirror_share(g0, m2.rough, nv2)
                 * free2;
-            let (clear, own) = s.air(t2);
+            let (clear, own) = s.air(to.t);
             far_side = far_side * clear + own * (1.0 - clear);
             seen = hit.pick3(far_side, seen);
         }
-        seen += worth.pick3(s.haze(from, r, t2, t), V::from(MATT));
+        seen += worth.pick3(s.haze(from, r, to.t, at.t), V::from(MATT));
         // Blurred mirrors see less of what is close by.
         let dull = m.rough.step(0.05, 0.6);
         seen = seen * (1.0 - dull * (1.0 - free));

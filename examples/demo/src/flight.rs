@@ -4,10 +4,10 @@
 //! turn hardens into a clockwork without end. All of them leave the line of
 //! flight free.
 
-use crate::beat::{glide, hit, mix, pulse, ramp};
+use crate::beat::{glide, hit, mix, pulse};
 use crate::march::{add, mix3, mul, pixel, sub, unit, Cam, Lamp, Scene, Surf, P3};
 use crate::shapes::{gyroid, sponge};
-use crate::simd::{turn16, v, F, V};
+use crate::simd::{v, F, V};
 use crate::stage::film;
 
 /// Width of a cell of the sponge; its corridors are a third of that.
