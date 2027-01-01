@@ -1049,6 +1049,7 @@ def snowfall(pic, t, box_, n=420, size=(0.010, 0.020), speed=0.75, seed=3):
         sway = 0.10 * math.sin(t * (0.7 + q) + p * 6.3)
         f = pic.thing(Place((x0 + (x1 - x0) * x + sway, y0 + fall, z0 + (z1 - z0) * z + 0.6 * sway)), casts=False)
         f.ball(mix(size[0], size[1], s * s), "flake")
+        pic.flakes.append(f)
 
 
 # ---------------------------------------------------------- the stairwell

@@ -622,4 +622,5 @@ class Scene:
             shot["each"](pic, pose)
         shot["camera"].set(pic, t)
         pic.look.update({k: v(t) if callable(v) else v for k, v in shot["look"].items()})
+        pic.melt()
         return pic

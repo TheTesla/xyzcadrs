@@ -140,6 +140,9 @@ stuff = STUFF.add
 
 
 # ------------------------------------------------------------------ shapes
+RADIUS = 16                                             # of a ball, in its row
+
+
 class Thing:
     """Shapes that share one field."""
     __slots__ = ("place", "rows", "tone", "flags")
@@ -204,6 +207,7 @@ class Thing:
 class Picture:
     def __init__(self):
         self.things, self.lamps, self.tones, self.base = [], [], [], []
+        self.flakes = []
         self.look = dict(eye=(0, 1.2, 4), aim=(0, 1.0, 0), roll=0.0, half=0.25, focus=4.0, lens=0.0, fish=0.0,
                          sky=(0, 0, 0), zenith=(0, 0, 0), ambient=(0.1, 0.1, 0.1), haze=0.0, mist=(0, 0, 0), tone=1.0,
                          samples=4, seed=1, exposure=1.0, bloom=0.05, streak=0.0, vignette=0.3, fringe=0.6, grain=0.02,
@@ -233,6 +237,18 @@ class Picture:
             float(focus) if np.isscalar(focus) else float(np.dot(np.asarray(focus, float) - eye, unit(aim - eye)))
         self.look.update(eye=tuple(eye), aim=tuple(aim), half=10.125 / zoom, focus=far, lens=lens,
                          roll=math.radians(roll), fish=0.0)
+
+    def melt(self, small=0.22, big=0.40):
+        """A flake right in front of the lens would cover the whole picture, so
+        it melts on the way there. Radii as shares of half the height."""
+        l = self.look
+        eye, way = np.array(l["eye"]), unit(np.subtract(l["aim"], l["eye"]))
+        for f in self.flakes:
+            d, r = float(np.dot(f.place.t - eye, way)), f.rows[0][RADIUS]
+            if 0 < d < r / (big * l["half"]):
+                f.rows.clear()
+            elif 0 < d < r / (small * l["half"]):
+                f.rows[0][RADIUS] = r * (big - r / (d * l["half"])) / (big - small)
 
     def freeze(self):
         """What is there now never changes: pack it once."""
