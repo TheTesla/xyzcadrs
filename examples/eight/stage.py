@@ -40,14 +40,16 @@ class Clock:
                     # Without a recording: what it will take, more or less.
                     d = said.get(i, 0.35 + 0.068 * len(x["text"]))
                     t = max(t - x["over"], self.scenes[name][0])
-                    self.start[i], self.end[i] = snap(t), snap(t) + d
+                    # In a song the music says when.
+                    at = x.get("at", snap(t))
+                    self.start[i], self.end[i] = at, at + d
                     self.lines.append(x)
                     t = snap(t) + d + x["gap"]
                 else:
                     self.start[i], self.end[i] = snap(t), snap(t) + x["seconds"]
                     t = snap(t) + x["seconds"]
                 self.scene[i] = name
-            t = math.ceil(t * 12) / 12
+            t = max(math.ceil(t * 12) / 12, getattr(script, "LENGTH", 0))
             self.scenes[name][1] = t
         self.length = t
 
@@ -145,6 +147,15 @@ class Wish:
 
 # ----------------------------------------------------------------- actors
 VOICE_OF = {"broemmel": "b", "ruth": "r", "tom": "t", "emil": "e", "mia": "m"}
+
+
+def speaks(name, line):
+    """Does this line come out of this puppet's mouth?"""
+    who = line["who"]
+    return who == name or who == "all" and name in VOICE_OF and name != "broemmel" or line["id"] == "te" and name == "emil"
+
+
+speaks = getattr(script, "speaks", speaks)
 
 
 class Actor:
@@ -412,8 +423,7 @@ class Actor:
         # Talking.
         loud = 0.0
         for line in CLOCK.lines:
-            if line["who"] == self.name or line["who"] == "all" and self.name in VOICE_OF and self.name != "broemmel" or \
-                    line["id"] == "te" and self.name == "emil":
+            if speaks(self.name, line):
                 a, b = S(line["id"]), E(line["id"])
                 if a - 0.1 <= t <= b + 0.1:
                     o, w, loud = LIPS.at(line, t - a)

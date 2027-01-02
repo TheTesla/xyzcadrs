@@ -37,6 +37,9 @@ def font(name, size, weight=None):
     return f
 
 
+NEEDS = ("wall", "spyhole")                             # scenes that know what he writes down
+
+
 # ------------------------------------------------------------------ pieces
 # A layer: (left, top, picture with premultiplied colors and how much it
 # hides, strength). Light is added, ink is laid on top.

@@ -16,14 +16,16 @@ from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 
-from stage import CLOCK, FPS
+from stage import CLOCK, FPS, script
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+FILM = os.path.join(next(p for p in sys.path if os.path.exists(os.path.join(p, "film.py"))), "film.py")
 EIGHT = os.environ.get("EIGHT", HERE + "/target/quick/eight")
 PIECE = 8 * FPS                                         # frames
-CHAPTERS = dict(street="Kastanienweg 8", room="Der Verdacht", wall="Die Wand", spyhole="Der Spion", address="Die Adresse", sneak="Die Beweise",
+CHAPTERS = getattr(script, "CHAPTERS", None) or dict(street="Kastanienweg 8", room="Der Verdacht", wall="Die Wand", spyhole="Der Spion", address="Die Adresse", sneak="Die Beweise",
                 ruth="Der Leuchter", dark="Um acht", door="Die Haustür", lights="Die Lichter", surprise="Überraschung", party="Das Fest",
                 eighth="Das achte Licht", cards="Billings")
+CHAPTERS = CHAPTERS if isinstance(CHAPTERS, list) else [(CHAPTERS[name], a, b) for name, (a, b) in CLOCK.scenes.items()]
 
 
 def option(name, otherwise):
@@ -48,7 +50,7 @@ def draw(folder, *scenes):
 
     def describe(x):
         path, name, a, b = x
-        r = subprocess.run([sys.executable, HERE + "/film.py", "part", path + ".bin", name, str(a), str(b), option("every", "1")], capture_output=True, text=True)
+        r = subprocess.run([sys.executable, FILM, "part", path + ".bin", name, str(a), str(b), option("every", "1")], capture_output=True, text=True)
         assert r.returncode == 0, r.stderr
         return x
     with ThreadPoolExecutor(1) as next_:
@@ -104,7 +106,7 @@ def subtitles_off(path):
 def finish(folder, sound, out):
     import film
     import titles
-    for name in ("wall", "spyhole"):                    # they know what he writes down
+    for name in getattr(titles, "NEEDS", ()):
         film.SCENES[name]()
     parts = list(pieces())
     missing = [f"{a:06d}" for _, a, _ in parts if not os.path.exists(f"{folder}/{a:06d}.mkv")]
@@ -116,9 +118,9 @@ def finish(folder, sound, out):
     for lang in ("de", "en"):
         titles.srt(f"{base}.{lang}.srt", lang)
     with open(base + ".chapters", "w", encoding="utf8") as f:
-        f.write(f";FFMETADATA1\ntitle={film.act1.script.TITLE}\n")
-        for name, (a, b) in CLOCK.scenes.items():
-            f.write(f"[CHAPTER]\nTIMEBASE=1/1000\nSTART={round(a * 1000)}\nEND={round(b * 1000)}\ntitle={CHAPTERS[name]}\n")
+        f.write(f";FFMETADATA1\ntitle={script.TITLE}\n")
+        for name, a, b in CHAPTERS:
+            f.write(f"[CHAPTER]\nTIMEBASE=1/1000\nSTART={round(a * 1000)}\nEND={round(b * 1000)}\ntitle={name}\n")
     p = subprocess.Popen(
         ["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", size, "-r", str(FPS), "-i", "-", "-i", sound, "-i", base + ".de.srt", "-i", base + ".en.srt",
          "-i", base + ".chapters", "-map", "0:v", "-map", "1:a", "-map", "2", "-map", "3", "-map_metadata", "4", "-map_chapters", "4",
