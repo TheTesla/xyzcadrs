@@ -104,7 +104,6 @@ def cake():
     gasp(b, open=0.72, wide=0.05, smile=0.0)
     m = s.actor("mia", Mia(), (2.14, 0.40, 0.96), -16, see=see, smile=1.0, open=0.3, wide=0.7, lids=0.0, brows=(0.8, 0.3), head=(0, 0, -6),
                 left=(0.07, 0.36, 0.33), right=(-0.19, 0.36, 0.33), left_way=(-0.3, 0, 1), right_way=(0.3, 0, 1), left_palm=(0.2, -1, 0), right_palm=(-0.2, -1, 0), left_fist=0.1, right_fist=0.1)
-    m.puppet.tongue = (0.45, 0.058)                     # this close, it has to stay inside
     m.hold(lambda pic, a, t: sets.cake(pic, tuple(Place(a.first, turn(a.first_yaw)).at(-0.06, 0.415, 0.37)), 8))
     s.shot(0, Camera((1.69, 1.38, 4.10), (1.69, 1.275, 0.9), 60, focus=(1.4, 1.35, 1.1), lens=0.010), "room")
     return s

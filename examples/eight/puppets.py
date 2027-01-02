@@ -106,6 +106,7 @@ class Pose:
     right_point: float = 0.0
     left_elbow: tuple = (0.6, -0.5, -0.5)
     right_elbow: tuple = (-0.6, -0.5, -0.5)
+    long: float = 1.0                       # arms that stretch: they are short and heads are big
     left_foot: tuple = (0.1, 0.0, 0.0, 12.0)    # x, y, z, turned out
     right_foot: tuple = (-0.1, 0.0, 0.0, -12.0)
     knees: tuple = (0, 0.1, 1)
@@ -142,11 +143,12 @@ class Puppet:
         self.root, self.hips, self.waist, self.neck, self.head = root, hips, waist, neck, head
         # arms
         self.arms = []
+        upper, lower = b.upper * p.long, b.lower * p.long
         for s, hand, way, palm, pole in ((1, p.left, p.left_way, p.left_palm, p.left_elbow),
                                          (-1, p.right, p.right_way, p.right_palm, p.right_elbow)):
             a = waist.at(s * b.shoulders, b.chest - 0.055, 0)
-            c = root.at(*hand) if hand is not None else a + root.r @ np.array([s * 0.07, -(b.upper + b.lower) * 0.97, 0.05])
-            e, c = bend(a, c, b.upper, b.lower, root.r @ np.array(pole, float))
+            c = root.at(*hand) if hand is not None else a + root.r @ np.array([s * 0.07, -(upper + lower) * 0.97, 0.05])
+            e, c = bend(a, c, upper, lower, root.r @ np.array(pole, float))
             way = unit(c - e) if way is None else unit(root.r @ np.array(way, float))
             back = root.r @ np.array(palm if palm is not None else (s * 1.0, 0.25, 0.25), float)
             self.arms.append((s, a, e, c, Place(c, hand_frame(way, back, s))))
@@ -201,31 +203,59 @@ class Puppet:
 
     def lips(self, t):
         """The mouth is cut into the face."""
-        b, p = self.body, self.pose
-        w = (0.036 + 0.034 * p.wide + 0.014 * max(p.smile, 0)) * self.mouth_scale
-        up, h = 0.026 * p.smile * self.mouth_scale, (0.004 + 0.046 * p.open * (1.15 - 0.3 * p.wide)) * self.mouth_scale
-        y = b.mouth
+        b, p, m = self.body, self.pose, self.mouth_scale
+        w = (0.036 + 0.034 * p.wide + 0.014 * max(p.smile, 0)) * m
+        y, up = b.mouth, 0.026 * p.smile * m
+        h = (0.004 + 0.042 * p.open * (1.15 - 0.3 * p.wide)) * m
+        h = min(h, (y - 0.55 * up + self.jaw * b.head[1]) / 1.4)
         z = self.skin_at(0, y) + self.front(0, y)
         r = 0.0036 + 0.003 * p.open
         # Three points of a curve that a knife draws into the face.
-        t.wire((-w, y + up, z), (0, y - up * 1.5, z), (w, y + up, z), r, "mouth", op=CUT, k=0.004, round=0.045)
-        y = y - up * 0.55
+        # An O has no corners.
+        c = w * (1 - 0.48 * p.open * (1 - min(max(p.wide, 0), 1)))
+        t.wire((-c, y + up, z), (0, y - up * 1.5, z), (c, y + up, z), r, "mouth", op=CUT, k=0.004, round=0.045)
+        top = max(y - up * 0.25 + r * 0.5, y - up * 0.55 + h * 0.6)
         if p.open > 0.04:
-            t.egg((w * 0.90, h, 0.055), "mouth", (0, y - h * 0.40, z - 0.002), op=CUT, k=0.006)
-        self.mouth_size = (w, h, y - h * 0.40, z)
+            # The lips part along this line, more and more from the corners to
+            # the middle. A little open the lower lip is as round as the line,
+            # wide open the upper one stays as bent as it. It goes deep: the
+            # chin is further back than the lips are.
+            g = min(h, 0.90 * w)
+            f = smooth(g / m, 0.012, 0.036)
+            by = top - g + f * (0.28 * (y + up + r - top) + (g - r) / 2)
+            t.wire((c, y + up, z), (c * (0.5 + 0.25 * f), by, z), (0, top - g, z), r, "mouth", g, op=CUT, k=0.006, round=0.075, twin=True)
+            if h > g * 1.01:
+                t.wire((0, top - g, z), (0, top - h, z), (0, top - 2 * h + g, z), g, "mouth", op=CUT, k=0.006, round=0.075)
+        self.mouth_size = (w, h, top - h, z)
 
     mouth_scale = 1.0
-    tongue = (0.86, 0.050)                              # how far down, how far back
+    jaw = 0.95                                          # how far down a mouth may open: a part of the head
+    bush = None                                         # a full beard: half axes and middle of its egg
 
     def front(self, x, y):
         return 0.018
+
+    def face_at(self, y):
+        """How far in front the middle of the face is, with chin and beard."""
+        m = self.body.mouth - 0.055
+        eggs = [((0, 0.05, 0.05), (0, m, self.skin_at(0, m) - 0.032))] + ([self.bush] if self.bush else [])
+        return max([self.skin_at(0, y)] + [c[2] + r[2] * math.sqrt(max(1 - ((y - c[1]) / r[1]) ** 2, 0)) for r, c in eggs])
 
     def inner_mouth(self):
         w, h, y, z = self.mouth_size
         if self.pose.open > 0.12:
             t = self.new(self.head)
-            t.egg((w * 0.72, 0.016, 0.03), "teeth", (0, y + h * 0.86, z - 0.040))
-            t.egg((w * 0.58, 0.016, 0.028), "tongue", (0, y - h * self.tongue[0], z - self.tongue[1]))
+            # The teeth look out under the upper lip, never more than a third
+            # of the way, and never as far in front as the lips.
+            far = min(0.14 * h + 0.016, 0.64 * h)
+            self.teeth(t, w, y + h - far + 0.016, z - 0.008 * (1 - smooth(self.pose.open, 0.15, 0.75)))
+            # The tongue lies on the floor of the mouth. Towards the chin the
+            # face goes back, and the tongue has to stay behind it.
+            low = y - 0.52 * h
+            t.egg((w * 0.55, min(0.017, 0.40 * h), 0.022), "tongue", (0, low, self.face_at(low) - 0.025))
+
+    def teeth(self, t, w, y, z):
+        t.egg((w * 0.72, 0.016, 0.03), "teeth", (0, y, z - 0.046))
 
     def eyes(self):
         b, p, new = self.body, self.pose, self.new
@@ -541,12 +571,14 @@ class Tom(Puppet):
                 lower=0.27, head=(0.175, 0.195, 0.172), skin="skin_t", iris="iris_green", eyes=(0.058, 0.036, 0.042),
                 mouth=-0.098, foot=0.08, hand=1.22, thick=1.22)
 
+    bush = (0.160, 0.125, 0.135), (0, -0.125, 0.052)
+
     def front(self, x, y):
         return 0.040
 
     def beard(self, t):
         b = self.body
-        t.egg((0.160, 0.125, 0.135), "beard_t", (0, -0.125, 0.052), k=0.02)
+        t.egg(self.bush[0], "beard_t", self.bush[1], k=0.02)
         t.egg((0.120, 0.085, 0.090), "beard_t", (0, -0.215, 0.060), k=0.05)
         # Face above the beard, and the moustache.
         t.egg((0.052, 0.030, 0.030), b.skin, (0.085, -0.030, self.skin_at(0.085, -0.03) + 0.004), twin=True, k=0.02)
@@ -609,8 +641,9 @@ class Emil(Puppet):
                 t.ball(0.043, "hair_e", (x * a * 1.05, y * b * 1.05 + 0.010, z * c * 1.05 - 0.008), k=0.016)
         # A little beard at the chin.
         t = new(self.head)
-        y = self.body.mouth - 0.060
-        t.egg((0.030, 0.022, 0.018), "hair_e", (0, y, self.skin_at(0, y) + 0.016))
+        w, h, y, z = self.mouth_size
+        y = min(self.body.mouth - 0.060, y - h - 0.026)
+        t.egg((0.030, 0.022, 0.018), "hair_e", (0, y, self.face_at(y) + 0.004))
 
     def dress(self):
         new = self.new
@@ -658,7 +691,6 @@ class Mia(Puppet):
                 lower=0.14, head=(0.152, 0.150, 0.146), skin="skin_m", iris="iris_brown", eyes=(0.054, 0.006, 0.044),
                 mouth=-0.078, foot=0.06, hand=0.72, thick=0.86)
     wag = 0.0
-    tongue = (0.84, 0.046)
 
     def nose(self, t):
         t.egg((0.021, 0.019, 0.021), self.body.skin, (0, -0.030, self.skin_at(0, -0.03) + 0.010), k=0.012)
@@ -666,14 +698,10 @@ class Mia(Puppet):
     def ears(self, t):
         pass
 
-    def inner_mouth(self):
-        w, h, y, z = self.mouth_size
-        if self.pose.open > 0.12:
-            t = self.new(self.head)
-            # One of the front teeth is missing.
-            t.box((w * 0.50, 0.020, 0.014), "teeth", (-w * 0.28, y + h * 0.84, z - 0.026), round=0.005)
-            t.box((w * 0.24, 0.020, 0.014), "teeth", (w * 0.56, y + h * 0.84, z - 0.030), round=0.005)
-            t.egg((w * 0.56, 0.014, 0.024), "tongue", (0, y - h * self.tongue[0], z - self.tongue[1]))
+    def teeth(self, t, w, y, z):
+        # One of the front teeth is missing.
+        t.box((w * 0.50, 0.020, 0.014), "teeth", (-w * 0.28, y, z - 0.026), round=0.005)
+        t.box((w * 0.24, 0.020, 0.014), "teeth", (w * 0.56, y, z - 0.030), round=0.005)
 
     def hair(self):
         new = self.new
@@ -821,18 +849,22 @@ stuff("helmet", a="#d8dbe0", rough=0.3, f0=0.05)
 class Visitor(Puppet):
     """Three men with hoods: the eagle, the knight, and the driver."""
 
+    jaw = 0.82                                          # a hood is under the chin
+
     def __init__(self, who, hood=True):
         self.who, self.hood = who, hood
         self.cloth = {"adler": "hoodie_a", "ritter": "hoodie_w", "fahrer": "hoodie_f"}[who]
         self.body = {
             "adler": Body(hip=0.76, thigh=0.365, shin=0.355, waist=0.25, chest=0.27, shoulders=0.225, upper=0.27, lower=0.255,
                           head=(0.172, 0.195, 0.170), skin="skin_h", iris="iris_grey", eyes=(0.055, 0.022, 0.038), thick=1.2, hand=1.12),
-            "ritter": Body(hip=0.84, thigh=0.405, shin=0.385, waist=0.23, chest=0.25, neck=0.08, shoulders=0.175, upper=0.28,
+            "ritter": Body(mouth=-0.096, hip=0.84, thigh=0.405, shin=0.385, waist=0.23, chest=0.25, neck=0.08, shoulders=0.175, upper=0.28,
                            lower=0.27, head=(0.142, 0.200, 0.150), skin="skin_h", iris="iris_grey", eyes=(0.048, 0.030, 0.038),
                            thick=0.86, hand=1.0),
-            "fahrer": Body(hip=0.72, thigh=0.345, shin=0.335, waist=0.21, chest=0.23, shoulders=0.160, upper=0.25, lower=0.24,
+            "fahrer": Body(mouth=-0.094, hip=0.72, thigh=0.345, shin=0.335, waist=0.21, chest=0.23, shoulders=0.160, upper=0.25, lower=0.24,
                            head=(0.152, 0.180, 0.152), skin="skin_h", iris="iris_green", eyes=(0.054, 0.018, 0.045), thick=0.82, hand=0.95),
         }[who]
+        if who == "adler":
+            self.bush = (0.128, 0.078, 0.110), (0, -0.118, 0.045)
 
     def ears(self, t):
         b = self.body
@@ -849,8 +881,8 @@ class Visitor(Puppet):
         t.egg(size, b.skin, (0, -0.022, self.skin_at(0, -0.022) + 0.014), k=0.016)
 
     def beard(self, t):
-        if self.who == "adler":
-            t.egg((0.128, 0.078, 0.110), "stubble", (0, -0.118, 0.045), k=0.03)
+        if self.bush:
+            t.egg(self.bush[0], "stubble", self.bush[1], k=0.03)
 
     def hair(self):
         b, new = self.body, self.new

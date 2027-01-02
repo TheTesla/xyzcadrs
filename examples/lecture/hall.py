@@ -35,7 +35,8 @@ stuff("ceil", a="#c9c8c4", rough=0.95)
 stuff("tube", a="#f4f8ff", glow=5.0)
 stuff("tube_off", a="#c5c9cf", rough=0.3)
 stuff("alu", a="#b6bac0", rough=0.34, metal=1.0)
-stuff("anthracite", a="#26282d", rough=0.5)
+ANTHRACITE = (38, 40, 45)
+stuff("anthracite", a="#%02x%02x%02x" % ANTHRACITE, rough=0.5)
 stuff("bench_top", WOOD, "#c79a63", "#a97b47", rough=0.35, scale=0.12, bump=0.0, extra=0)
 stuff("bench_front", PLANKS, "#b58a5a", "#9a7146", rough=0.5, scale=0.15, bump=0.002)
 stuff("felt_seat", FELT, "#7a2d33", "#66252b", rough=0.95, sheen=0.8, scale=0.01, bump=0.001, extra=1.0)
@@ -424,14 +425,21 @@ def german(x, n=1):
     return f"{x:+.{n}f}".replace(".", ",")
 
 
+def inlay(pic, case, p, mat, size, at, tone=1.0):
+    """A plate let into the front of a case. If it lay on top, its narrow
+    sides would show a stripe of the picture."""
+    (w, h), (x, y, z) = size, at
+    case.box((w, h, 0.024), "anthracite", (x, y, z), op=CUT)
+    pic.thing(p, tone=tone).box((w, h, 0.016), mat, (x, y, z - 0.008))
+
+
 def display(pic, at, name, value, color, w=1.02, tone=1.0):
     """A box with a large number in volts."""
     p = Place(at)
-    pic.thing(p, tone=tone).box((w, 0.34, 0.10), "anthracite", round=0.02)
-    f = sheet(f"label_{name}", label_map(f"U_{{{name}}}", 260, 260, 130), (0.26, 0.26))
-    pic.thing(p.moved(-w / 2 + 0.17, 0, 0.051), tone=tone).box((0.26, 0.26, 0.004), f)
-    g = sheet("label_volt", label_map("V", 120, 260, 130), (0.12, 0.26))
-    pic.thing(p.moved(w / 2 - 0.085, 0, 0.051), tone=tone).box((0.12, 0.26, 0.004), g)
+    case = pic.thing(p, tone=tone)
+    case.box((w, 0.34, 0.10), "anthracite", round=0.02)
+    for key, text, wide, x in ((name, f"U_{{{name}}}", 0.26, -w / 2 + 0.17), ("volt", "V", 0.12, w / 2 - 0.085)):
+        inlay(pic, case, p, sheet(f"label_{key}", label_map(text, round(wide * 1000), 260, 130, back=ANTHRACITE), (wide, 0.26), rough=0.5), (wide, 0.26), (x, 0, 0.05), tone)
     text = german(value)
     if abs(value) < 0.05:
         text = " " + text[1:]
@@ -447,6 +455,7 @@ def displays(pic, t, tone=1.0):
 
 # --------------------------------------------------------- the amplifier
 AMPLIFIER = Place((2.02, P, 0.98), turn(-12))
+JACK = (-0.065, 0.705, 0.20)                            # where the cable goes in
 
 
 @functools.lru_cache(None)
@@ -513,7 +522,10 @@ def amplifier(pic, t, tone=1.0, p=AMPLIFIER, shake=0.0):
         t0.limb((s * 0.495, 0.075, 0.195), (s * 0.495, 0.565, 0.195), 0.006, 0.006, "piping")
         t0.limb((-0.495, 0.32 + s * 0.245, 0.195), (0.495, 0.32 + s * 0.245, 0.195), 0.006, 0.006, "piping")
     name = sheet("brand", label_map("Kennlinie", 400, 110, 92, (236, 196, 108), (22, 22, 24), "Fredoka"), (0.30, 0.0825))
-    new(Place((-0.28, 0.485, 0.192))).box((0.30, 0.0825, 0.008), name, round=0.003)
+    q = Place((-0.28, 0.485, 0.0))
+    badge = new(q)
+    badge.box((0.318, 0.1005, 0.016), "bakelite", (0, 0, 0.190), round=0.004)
+    inlay(pic, badge, p * q, name, (0.30, 0.0825), (0, 0, 0.198), tone)
     # The head on top.
     h = Place((0, 0.83 + 0.004 * shake, 0))
     t0 = new(h)
@@ -595,7 +607,8 @@ SCREEN = Place((-0.055, 0.19, 0.165))                   # on the scope
 
 def wave(t):
     """What the scope shows at phase 0..1 twice: (UCE, UBC) as functions of
-    the phase; the guitar sets the height."""
+    the phase; the guitar sets the height. Twice the voltage that saturates is
+    enough: with more the base would leave the screen."""
     s = score.section(t)
     e = (t - song.START["lab"]) / song.EIGHTH
     if s == "lab" or s.startswith("verse") or s == "pre1":
@@ -603,7 +616,8 @@ def wave(t):
     elif s in ("opening", "outro"):
         big = 0.0
     else:
-        big = 3.4
+        big = 2.0
+    big = min(big, 2.0)
     return lambda x: transistor.amplify(big * (np.sin(math.tau * x) + 0.25 * np.sin(2 * math.tau * x + 0.6)))
 
 
@@ -624,7 +638,7 @@ def scope(pic, t, tone=1.0, p=SCOPE, fine=1):
     x = np.linspace(0, 2, n + 1)
     uce, ubc = f(x + 0.0)
     zero = 0.0
-    up = lambda u: zero + u * 0.0225
+    up = lambda u: zero + u * 0.0195
     t0 = new(SCREEN * Place((0, 0, -0.016)))
     t0.limb((-0.148, zero, 0), (0.148, zero, 0), 0.0008, 0.0008, "zero_line")
     for u, m in ((uce, "trace_y"), (ubc, "trace_b")):

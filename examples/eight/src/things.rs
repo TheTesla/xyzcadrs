@@ -249,8 +249,13 @@ impl Prim {
             kind::WIRE => {
                 let q = &self.rot;
                 let m = a.max(b);
-                let lo: P3 = std::array::from_fn(|n| q[n].min(q[3 + n]).min(q[6 + n]) - m + self.at[n]);
-                let hi: P3 = std::array::from_fn(|n| q[n].max(q[3 + n]).max(q[6 + n]) + m + self.at[n]);
+                let mut lo: P3 = std::array::from_fn(|n| q[n].min(q[3 + n]).min(q[6 + n]) - m + self.at[n]);
+                let mut hi: P3 = std::array::from_fn(|n| q[n].max(q[3 + n]).max(q[6 + n]) + m + self.at[n]);
+                if r > 0.0 {
+                    // The line of a knife goes as deep as this.
+                    let z = (q[2] + q[5] + q[8]) / 3.0 + self.at[2];
+                    (lo[2], hi[2]) = (z - r, z + r);
+                }
                 return self.both(lo, hi);
             }
             kind::HALF => return ([-1e6; 3], [1e6; 3]),

@@ -26,6 +26,7 @@ def bones(actor, t):
     q = actor.puppet.build(Picture(), p)
     return dict(root=np.array(p.at), yaw=p.yaw, head=q.head.t.copy(), size=np.array(q.body.head), waist=q.waist.t.copy(), neck=q.neck.t.copy(),
                 hands=[arm[3].copy() for arm in q.arms], elbows=[arm[2].copy() for arm in q.arms], wish=[None if h is None else q.root.at(*h) for h in (p.left, p.right)],
+                shoulders=[arm[1].copy() for arm in q.arms], tips=[arm[4].at(0, 0.085 * q.body.hand, 0) for arm in q.arms],
                 hips=[leg[1].copy() for leg in q.legs], knees=[leg[2].copy() for leg in q.legs], feet=[leg[3].copy() for leg in q.legs],
                 ankle=q.body.foot, thick=q.body.thick, turned=q.head.r.copy())
 
@@ -37,6 +38,21 @@ def gap(p, q, a, b):
     x = w + s * u
     k = np.clip(x @ v / max(v @ v, 1e-9), 0, 1)[:, None]
     return np.linalg.norm(x - k * v, axis=1).min()
+
+
+def inside(b, p):
+    """How deep a point is in the head."""
+    q = b["turned"].T @ (p - b["head"])
+    u = q / b["size"]
+    n = np.linalg.norm(u)
+    return float(n * (1 - n) / max(np.linalg.norm(u / b["size"]), 1e-9))
+
+
+def buried(b, i):
+    """The same for the middle of a sleeve, and for the fingers."""
+    a, e, c = b["shoulders"][i], b["elbows"][i], b["hands"][i]
+    arm = [a + (e - a) * u for u in np.linspace(0.3, 1, 8)] + [e + (c - e) * u for u in np.linspace(0.1, 1, 10)]
+    return max(inside(b, p) for p in arm), max(inside(b, c + (b["tips"][i] - c) * u) for u in (0.5, 1.0))
 
 
 def in_the_way(b, p, q):
@@ -97,6 +113,11 @@ def look(name, scene, say):
                 d = b["turned"].T @ (b["hands"][i] - b["head"]) / (b["size"] + 0.012)
                 if np.linalg.norm(d) < 0.92:
                     say(a.name, f"{side[i]} hand in the head", t, 1 - np.linalg.norm(d), shot)
+                arm, tips = buried(b, i)
+                if arm > -0.008:
+                    say(a.name, f"{side[i]} arm through the head", t, arm, shot)
+                if tips > 0.004:
+                    say(a.name, f"{side[i]} fingers in the head", t, tips, shot)
                 # Or in the chest?
                 v = b["neck"] - b["waist"]
                 u = np.clip((b["hands"][i] - b["waist"]) @ v / (v @ v), 0, 0.9)

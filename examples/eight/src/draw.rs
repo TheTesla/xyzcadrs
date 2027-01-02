@@ -236,6 +236,15 @@ impl Scene {
     #[inline(always)]
     fn beam(&self, l: &Lamp, p: V, shift: Option<(F, F)>) -> (V, F, F) {
         let mut to = v(l.at[0] - p.x, l.at[1] - p.y, l.at[2] - p.z);
+        // The cone starts in the middle of the lamp, whichever point of it
+        // sends the light. A lamp is picked by what its middle sends: where
+        // that is next to nothing, the rest must not be much.
+        let cone = if l.cone[1] > -1.0 {
+            let u = unit_v(to);
+            (-(u.x * l.dir[0] + u.y * l.dir[1] + u.z * l.dir[2])).step(l.cone[1], l.cone[0])
+        } else {
+            F::from(1.0)
+        };
         if let Some((a, b)) = shift {
             let (r, (s, c)) = (a.sqrt() * l.radius, (b * F::TAU).sin_cos());
             let (x, y) = frame(unit_v(to));
@@ -243,13 +252,7 @@ impl Scene {
         }
         let d2 = dot(to, to).max(1e-4);
         let k = d2.rsqrt();
-        let dir = to * k;
-        let mut e = (d2 + l.radius * l.radius).inv();
-        if l.cone[1] > -1.0 {
-            let c = -(dir.x * l.dir[0] + dir.y * l.dir[1] + dir.z * l.dir[2]);
-            e = e * c.step(l.cone[1], l.cone[0]);
-        }
-        (dir, d2 * k, e)
+        (to * k, d2 * k, (d2 + l.radius * l.radius).inv() * cone)
     }
 
     /// Light that comes straight from lamps.
@@ -566,6 +569,7 @@ impl Scene {
         if quality > 0 {
             denoise(w, h, &mut film.rgb, &plain, &way, quality);
             if self.look.haze > 0.0 {
+                tame(&mut haze, w, h);
                 haze = calm(&haze, w, h);
             }
         }
@@ -576,6 +580,35 @@ impl Scene {
         });
         film
     }
+}
+
+/// Now and then a single ray meets the haze right before a lamp, and its pixel
+/// outshines everything around it. Smoothed, that would be a pale square. So no
+/// pixel may be brighter than thirty times the mean of the 25 by 25 around it.
+fn tame(haze: &mut [[f32; 5]], w: usize, h: usize) {
+    const R: usize = 12;
+    // Sums of all that is above and to the left.
+    let mut sums = vec![0f64; (w + 1) * (h + 1)];
+    for y in 0..h {
+        let mut line = 0.0;
+        for x in 0..w {
+            line += haze[y * w + x][..3].iter().sum::<f32>() as f64;
+            sums[(y + 1) * (w + 1) + x + 1] = sums[y * (w + 1) + x + 1] + line;
+        }
+    }
+    haze.par_chunks_mut(w).enumerate().for_each(|(y, line)| {
+        let (top, low) = (y.saturating_sub(R) * (w + 1), (y + R + 1).min(h) * (w + 1));
+        for (x, q) in line.iter_mut().enumerate() {
+            let (left, right) = (x.saturating_sub(R), (x + R + 1).min(w));
+            let all = sums[low + right] - sums[top + right] - sums[low + left] + sums[top + left];
+            // What is left of rounding may be less than nothing.
+            let most = (30.0 * all / ((low - top) / (w + 1) * (right - left)) as f64).max(1e-9);
+            let me = q[..3].iter().sum::<f32>() as f64;
+            if me > most {
+                q[..3].iter_mut().for_each(|c| *c *= (most / me) as f32);
+            }
+        }
+    });
 }
 
 /// Smooth the light of the haze. It changes slowly over the picture, except
@@ -612,7 +645,29 @@ fn calm(from: &[[f32; 5]], w: usize, h: usize) -> Vec<[f32; 5]> {
     let a = pass(&a, false, 1);
     // Once more, wider: what is left are faint clouds.
     let a = pass(&a, true, 3);
-    pass(&a, false, 3)
+    let a = pass(&a, false, 3);
+    // On an outline a pixel has nobody like itself around it and keeps its
+    // noise: there it may be as bright as the third of its eight neighbours.
+    let mut to = a.clone();
+    to.par_chunks_mut(w).enumerate().skip(1).take(h.saturating_sub(2)).for_each(|(y, line)| {
+        let light = |q: &[f32; 5]| q[0] + q[1] + q[2];
+        for x in 1..w.saturating_sub(1) {
+            let mut top = [0f32; 3];
+            for at in [(y - 1) * w + x - 1, (y - 1) * w + x, (y - 1) * w + x + 1, y * w + x - 1, y * w + x + 1, (y + 1) * w + x - 1, (y + 1) * w + x, (y + 1) * w + x + 1] {
+                let mut q = light(&a[at]);
+                for t in &mut top {
+                    if q > *t {
+                        std::mem::swap(t, &mut q);
+                    }
+                }
+            }
+            let me = light(&line[x]);
+            if me > top[2] {
+                line[x][..3].iter_mut().for_each(|c| *c *= top[2] / me);
+            }
+        }
+    });
+    to
 }
 
 fn mix3(a: V, b: V, t: F) -> V {

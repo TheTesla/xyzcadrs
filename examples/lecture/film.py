@@ -205,7 +205,7 @@ class Group:
             sw = lambda t, d=m: math.sin(math.pi * score.beat(t))
             R = lambda x, y, z: self.reach(a, x, y, z)
             free = dict(left_way=(0, 0.25, 1), right_way=(0, 0.25, 1), left_palm=(0, 1, 0), right_palm=(0, 1, 0), left_fist=0.15, right_fist=0.15, left_elbow=(0.7, -0.6, -0.3), right_elbow=(-0.7, -0.6, -0.3),
-                        left_point=0.0, right_point=0.0)
+                        left_point=0.0, right_point=0.0, long=1.0)
             if kind == "desk":
                 y = (lambda t: DESK_Y - (a.puppet.body.hip + a.puppet.body.waist + a.puppet.body.chest - 0.055) - self.low(a, t) + 0.01)
                 o = {**free, "left": R(0.13, y, 0.34), "right": R(-0.13, y, 0.34), "left_way": (-0.45, 0, 1), "right_way": (0.45, 0, 1)}
@@ -216,8 +216,8 @@ class Group:
                 o = {**free, "left": R(0.15, lambda t: y(t, 0), 0.33), "right": R(-0.15, lambda t: y(t, 1), 0.33), "left_way": (-0.25, -0.15, 1), "right_way": (0.25, -0.15, 1),
                      "left_fist": 1.0, "right_fist": 1.0, "left_elbow": (1, -0.2, -0.2), "right_elbow": (-1, -0.2, -0.2)}
             elif kind == "wave":
-                o = {**free, "left": R(lambda t: 0.27 + 0.13 * sw(t), lambda t: 0.44 + 0.02 * abs(sw(t)), 0.10), "right": R(lambda t: -0.27 + 0.13 * sw(t), lambda t: 0.44 + 0.02 * abs(sw(t)), 0.10),
-                     "left_way": (0.1, 1, 0.1), "right_way": (-0.1, 1, 0.1), "left_palm": (0, 0.1, -1), "right_palm": (0, 0.1, -1), "left_elbow": (1, -0.3, 0), "right_elbow": (-1, -0.3, 0)}
+                o = {**free, "left": R(lambda t: 0.30 + 0.11 * sw(t), lambda t: 0.44 + 0.02 * abs(sw(t)), 0.10), "right": R(lambda t: -0.30 + 0.11 * sw(t), lambda t: 0.44 + 0.02 * abs(sw(t)), 0.10),
+                     "left_way": (0.1, 1, 0.1), "right_way": (-0.1, 1, 0.1), "left_palm": (0, 0.1, -1), "right_palm": (0, 0.1, -1), "left_elbow": (1, -0.3, 0), "right_elbow": (-1, -0.3, 0), "long": 1.06}
             elif kind == "fists":
                 o = {**free, "left": R(0.24, lambda t: 0.30 + 0.16 * near(t), 0.20), "right": R(-0.24, lambda t: 0.30 + 0.16 * near(t), 0.20), "left_way": (0, 1, 0.1), "right_way": (0, 1, 0.1),
                      "left_palm": (0, 0.1, -1), "right_palm": (0, 0.1, -1), "left_fist": 1.0, "right_fist": 1.0, "left_elbow": (1, -0.6, 0), "right_elbow": (-1, -0.6, 0)}
@@ -230,15 +230,16 @@ class Group:
             elif kind == "minus":
                 o = {**free, "left": R(0.03, -0.03, 0.30), "right": R(-0.03, -0.03, 0.30), "left_way": (-1, 0, 0), "right_way": (1, 0, 0), "left_palm": (0, 0, 1), "right_palm": (0, 0, 1),
                      "left_fist": 0.05, "right_fist": 0.05, "left_elbow": (1, 0.10, -0.1), "right_elbow": (-1, 0.10, -0.1)}
-            elif kind == "null":
-                o = {**free, "left": R(0.055, 0.455, 0.08), "right": R(-0.055, 0.455, 0.08), "left_way": (-0.9, 0.35, 0), "right_way": (0.9, 0.35, 0), "left_palm": (0, 1, 0), "right_palm": (0, 1, 0),
-                     "left_fist": 0.15, "right_fist": 0.15, "left_elbow": (1, 0.1, 0), "right_elbow": (-1, 0.1, 0)}
+            elif kind == "null":                        # a ring around the head, not through it
+                y = 0.60 if a.puppet.style == "crest" else 0.545
+                o = {**free, "left": R(0.085, y, 0.07), "right": R(-0.085, y, 0.07), "left_way": (-1, 0.15, 0), "right_way": (1, 0.15, 0), "left_palm": (0, 1, 0), "right_palm": (0, 1, 0),
+                     "left_fist": 0.15, "right_fist": 0.15, "left_elbow": (1, 0.05, 0), "right_elbow": (-1, 0.05, 0), "long": 1.3 + 2 * (y - 0.545)}
             elif kind == "wide":
                 o = {**free, "left": R(0.33, 0.20, 0.24), "right": R(-0.33, 0.20, 0.24), "left_way": (0.3, 1, 0.2), "right_way": (-0.3, 1, 0.2), "left_palm": (0, 0, 1), "right_palm": (0, 0, 1),
                      "left_elbow": (1, -0.6, 0), "right_elbow": (-1, -0.6, 0)}
-            elif kind == "plus":
-                o = {**free, "left": R(0.0, 0.03, 0.27), "right": R(0.16, -0.105, 0.345), "left_way": (0, 1, 0), "right_way": (1, 0, 0), "left_palm": (0, 0, 1), "right_palm": (0, 0, 1),
-                     "left_fist": 0.05, "right_fist": 0.05, "left_elbow": (0.2, -1, 0.1), "right_elbow": (-1, 0.05, 0.1)}
+            elif kind == "plus":                        # the whole body is the sign, up to the hands of the neighbours
+                o = {**free, "left": R(0.55, 0.0, 0.06), "right": R(-0.55, 0.0, 0.06), "left_way": (1, 0.03, 0), "right_way": (-1, 0.03, 0), "left_palm": (0, 0, -1), "right_palm": (0, 0, -1),
+                     "left_fist": 0.0, "right_fist": 0.0, "left_elbow": (0, -1, -0.3), "right_elbow": (0, -1, -0.3), "long": 0.82}
             elif kind == "clap":
                 def side(d):
                     # Together on the third beat of every half bar.
@@ -247,10 +248,10 @@ class Group:
                         apart = clamp(abs(e - 2.0) / 0.75)
                         return d * (0.022 + 0.16 * apart)
                     return g
-                o = {**free, "left": R(side(1), 0.12, 0.33), "right": R(side(-1), 0.12, 0.33), "left_way": (-0.1, 0.9, 0.5), "right_way": (0.1, 0.9, 0.5), "left_palm": (1, 0, 0), "right_palm": (-1, 0, 0),
+                o = {**free, "left": R(side(1), 0.0, 0.32), "right": R(side(-1), 0.0, 0.32), "left_way": (-0.1, 0.9, 0.5), "right_way": (0.1, 0.9, 0.5), "left_palm": (1, 0, 0), "right_palm": (-1, 0, 0),
                      "left_fist": 0.02, "right_fist": 0.02, "left_elbow": (1, -0.5, 0), "right_elbow": (-1, -0.5, 0)}
             elif kind == "phone":
-                o = {**free, "left": R(lambda t: 0.20 + 0.15 * math.sin(math.pi * score.beat(t) / 2), 0.43, 0.14), "right": None, "left_way": (0, 1, 0.05), "left_palm": (0, 0, -1), "left_fist": 0.5,
+                o = {**free, "left": R(lambda t: 0.29 + 0.12 * math.sin(math.pi * score.beat(t) / 2), 0.43, 0.14), "right": None, "left_way": (0, 1, 0.05), "left_palm": (0, 0, -1), "left_fist": 0.5,
                      "left_elbow": (1, -0.3, 0)}
             else:
                 o = dict(left=None, right=None)
@@ -452,11 +453,13 @@ def cable(pic, prof):
     a = g.at(-0.285, -0.060, 0.0)
     f = vec(a[0] - 0.12, P + 0.008, a[2] + 0.10)
     m = vec((a[0] + 1.6) / 2, P + 0.008, a[2] + 0.35)
-    e = H.AMPLIFIER.at(-0.30, 0.008, 0.24)
+    e = H.AMPLIFIER.at(H.JACK[0], 0.008, 0.24)
     t = pic.thing()
     t.wire(tuple(a), (a[0] - 0.14, a[1] - 0.28, a[2] + 0.02), tuple(f), 0.0055, "black_plastic")
     t.wire(tuple(f), tuple(m), tuple(e), 0.0055, "black_plastic")
-    t.limb(tuple(e), tuple(H.AMPLIFIER.at(-0.30, 0.70, 0.235)), 0.0055, 0.0055, "black_plastic")
+    j = H.AMPLIFIER.at(*H.JACK)
+    t.wire(tuple(e), tuple(H.AMPLIFIER.at(H.JACK[0], H.JACK[1] * 0.55, 0.28)), tuple(j), 0.0055, "black_plastic")
+    t.limb(tuple(j), tuple(H.AMPLIFIER.at(H.JACK[0], H.JACK[1], H.JACK[2] - 0.05)), 0.011, 0.011, "black_plastic")
 
 
 def mark(a, t, x, z=1.7, yaw=0.0, y=P):
@@ -666,8 +669,9 @@ def signs(c, n):
     for w, k in (("mi", "minus"), ("null", "null"), ("plus", "plus")):
         q = snap(word(p, w)[0] - 0.14)
         if k == "plus":
-            c.pose(q - 1 / 12, "wide", 1 / 12, late=False)          # around the face
-        c.pose(q, k, 0.15, late=False)
+            c.pose(q - 1 / 12, k, 1 / 4, late=False)                # the ring opens
+        else:
+            c.pose(q, k, 0.15, late=False)
     c.pose(word(p, "und")[0] - 0.02, "fists", 0.2)
 
 

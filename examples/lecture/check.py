@@ -33,6 +33,7 @@ def bones(actor, t):
     q.build(Picture(), p)
     b = dict(root=np.array(p.at), yaw=p.yaw, head=q.head.t.copy(), size=np.array(q.body.head), waist=q.waist.t.copy(), neck=q.neck.t.copy(),
              hands=[arm[3].copy() for arm in q.arms], elbows=[arm[2].copy() for arm in q.arms], wish=[None if h is None else q.root.at(*h) for h in (q.pose.left, q.pose.right)],
+             shoulders=[arm[1].copy() for arm in q.arms], tips=[arm[4].at(0, 0.085 * q.body.hand, 0) for arm in q.arms],
              hips=[leg[1].copy() for leg in q.legs], knees=[leg[2].copy() for leg in q.legs], feet=[leg[3].copy() for leg in q.legs],
              ankle=q.body.foot, thick=q.body.thick, turned=q.head.r.copy())
     return b

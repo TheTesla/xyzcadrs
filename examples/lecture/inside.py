@@ -102,7 +102,9 @@ def block(pic, x0, x1, top, which, name, tone=1.0, low=-3.4):
     letter(pic.thing(tone=tone), which, (mid, top - 0.66, DEPTH + 0.01), 0.66, 0.062)
     color, rough = ("#2c66c9", 0.28) if which == "N" else ("#d8435f", 0.28)
     s = stuff(f"caption_{name}", MAP, color, rough=rough, f0=0.05, clay=0.0010, map=caption(name), size=(0.98, 0.182))
-    pic.thing(tone=tone).box((0.98, 0.182, 0.02), s, (mid, top - 1.20, DEPTH - 0.0085))
+    # Let in: on top of the block one would see the edge of the plate.
+    t.box((0.98, 0.182, 0.08), a, (mid, top - 1.20, DEPTH), op=CUT)
+    pic.thing(tone=tone).box((0.98, 0.182, 0.06), s, (mid, top - 1.20, DEPTH - 0.03))
     return mid
 
 

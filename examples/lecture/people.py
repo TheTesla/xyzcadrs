@@ -171,9 +171,12 @@ class Professor(Puppet):
     def nose(self, t):
         t.egg((0.032, 0.046, 0.046), self.body.skin, (0, -0.016, self.skin_at(0, -0.016) + 0.018), k=0.016)
 
-    def beard(self, t):
-        # A goatee; the lips stay free, as he has to sing.
-        y = self.body.mouth - 0.062 - 0.012 * self.pose.open
+    def lips(self, t):
+        # A goatee; the lips stay free, as he has to sing, and it goes down
+        # with the jaw. It comes after the mouth, which would cut into it.
+        super().lips(t)
+        w, h, y, z = self.mouth_size
+        y = min(self.body.mouth - 0.062, y - h - 0.036)
         t.egg((0.046, 0.034, 0.032), "mane", (0, y, self.skin_at(0, self.body.mouth - 0.05) + 0.004), k=0.012)
         t.cone(0.030, 0.008, 0.050, "mane", (0, y - 0.034, self.skin_at(0, self.body.mouth - 0.05) + 0.006), rot=turn(0, 172), round=0.004, k=0.02)
 
@@ -301,7 +304,9 @@ class Student(Puppet):
 
     def __init__(self, cloth, hair, skin="skin_s", style="short", iris="iris_brown", glasses=False, hood=False, beard=False, phone=False, **o):
         super().__init__(skin=skin, iris=iris, **o)
-        self.cloth, self.mane, self.style, self.glasses, self.hood, self.bearded = cloth, hair, style, glasses, hood, beard
+        self.cloth, self.mane, self.style, self.glasses, self.hood = cloth, hair, style, glasses, hood
+        if beard:
+            self.bush = (0.126, 0.085, 0.108), (0, -0.112, 0.045)
         self.phone = 0.0
         self.blow = (0.0, 0.0, 0.0)
 
@@ -309,12 +314,13 @@ class Student(Puppet):
         t.egg((0.027, 0.033, 0.036), self.body.skin, (0, -0.018, self.skin_at(0, -0.018) + 0.013), k=0.015)
 
     def beard(self, t):
-        if self.bearded:
-            t.egg((0.126, 0.085, 0.108), self.mane, (0, -0.112, 0.045), k=0.03)
-            t.egg((0.046, 0.026, 0.030), self.body.skin, (0, self.body.mouth, self.skin_at(0, self.body.mouth) + 0.018), k=0.014)
+        if self.bush:
+            t.egg(self.bush[0], self.mane, self.bush[1], k=0.03)
+            # The upper lip is free.
+            t.egg((0.046, 0.022, 0.022), self.body.skin, (0, self.body.mouth + 0.018, self.skin_at(0, self.body.mouth + 0.018) + 0.008), k=0.012)
 
     def front(self, x, y):
-        return 0.028 if self.bearded else 0.018
+        return 0.022 if self.bush else 0.018
 
     def hair(self):
         new, m, (a, b, c) = self.new, self.mane, self.body.head
