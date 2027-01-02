@@ -262,9 +262,12 @@ impl Scene {
         let mut share = [0f32; 48];
         let mut all = 0.0;
         for (i, l) in self.lamps[..n].iter().enumerate() {
-            let (dir, _, e) = self.beam(l, a.p, None);
+            let (dir, far, e) = self.beam(l, a.p, None);
             let bright = l.rgb[0] * 0.3 + l.rgb[1] * 0.6 + l.rgb[2] * 0.1;
-            let e = live.pick(e * (dot(dir, a.n) + 0.15).max(0.0) * bright, 0.0);
+            // The middle of a large lamp can be below the horizon while much
+            // of it is above: rarely picked, it would leave bright specks.
+            let high = dot(dir, a.n) + far.inv() * l.radius;
+            let e = live.pick(e * (high + 0.15).max(0.0) * bright, 0.0);
             // Single rays near a lamp must not count for too little.
             share[i] = e.sum() / 16.0 + 0.6 * e.top();
             all += share[i];
@@ -687,5 +690,66 @@ pub fn cam(eye: P3, aim: P3, roll: f32) -> Cam {
         up: add(mul(up, c), mul(right, -s)),
         ahead,
         ..Cam::default()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::things::{kind, Prim, Thing, ADD};
+
+    /// Behind the top of a wall hangs a large lamp, and only its upper edge
+    /// shines on the front. No pixel there may outshine the others.
+    #[test]
+    fn no_specks_from_a_lamp_half_below_the_horizon() {
+        let same = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0];
+        let wall = Prim {
+            kind: kind::BOX,
+            op: ADD,
+            turned: false,
+            twin: false,
+            mat: 0,
+            k: 0.0,
+            at: [0.0; 3],
+            rot: same,
+            size: [4.0, 0.6, 0.02, 0.0],
+            round: 0.0,
+            shell: 0.0,
+        };
+        let thing = Thing {
+            first: 0,
+            count: 1,
+            tone: 1.0,
+            group: 0,
+            seen: true,
+            casts: true,
+            at: [0.0; 3],
+            rot: same,
+            lo: [0.0; 3],
+            hi: [0.0; 3],
+        };
+        let lamp = |at, radius, light: f32| Lamp {
+            at,
+            radius,
+            rgb: [light; 3],
+            dir: [0.0, -1.0, 0.0],
+            cone: [-1.0, -1.0],
+            shaft: 0.0,
+        };
+        let mut look = Look { cam: cam([0.0, 0.0, -2.0], [0.0; 3], 0.0), tone: 1.0, samples: 4, ..Look::default() };
+        (look.cam.half, look.cam.focus) = (0.2, 2.0);
+        let scene = Scene {
+            look,
+            develop: Develop::default(),
+            things: Things::new(vec![thing], vec![wall]),
+            stuff: vec![Stuff { a: [0.3; 3], b: [0.3; 3], rough: 0.8, f0: 0.04, map: -1, ..Stuff::default() }],
+            lamps: vec![lamp([-0.2, 1.4, 0.17], 0.5, 2.7), lamp([-2.6, 2.6, -1.2], 0.4, 7.0)],
+            tones: vec![],
+        };
+        let film = scene.draw(&[], 128, 128, 0);
+        let light = film.rgb.iter().map(|c| c[1]);
+        let (mean, most) = (light.clone().sum::<f32>() / film.rgb.len() as f32, light.fold(0.0, f32::max));
+        assert!(mean > 0.01, "the wall is dark: {mean}");
+        assert!(most < 5.0 * mean, "a pixel shines {:.1} times as bright as the wall", most / mean);
     }
 }

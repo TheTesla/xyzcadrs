@@ -26,7 +26,7 @@ pub mod stuff {
     pub const FLAME: u8 = 17;
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Default)]
 pub struct Stuff {
     pub kind: u8,
     pub a: P3,
