@@ -267,15 +267,19 @@ xph.bake(hose, "hose.abc")          # makes the .blend independent of Python
 Cloth pushes back only on what `watch` tells a field; a moving field does not
 yield by itself. The complete example is `examples/blender/hybrid.py`.
 
-### Two films without meshes
+### Three films without meshes
 
-The folders `examples/demo` and `examples/eight` go one step further: they
-follow the light through the formulas themselves, with renderers of their own
-that are not part of the library. [`demo`](examples/demo/README.md) is a music
-video of 84 seconds: a ball becomes a fractal, a flight through an endless
-structure, the running movement of a watch, and balloons inflated by Blender.
+The folders `examples/demo`, `examples/eight` and `examples/lecture` go one
+step further: they follow the light through the formulas themselves, with
+renderers of their own that are not part of the library.
+[`demo`](examples/demo/README.md) is a music video of 84 seconds: a ball
+becomes a fractal, a flight through an endless structure, the running movement
+of a watch, and balloons inflated by Blender.
 [`eight`](examples/eight/README.md) is a puppet film of ten minutes about a
 neighbor who hears everything through the wall and understands nothing.
+[`lecture`](examples/lecture/README.md) is a song about the transistor, with a
+professor whose electric guitar goes through the very circuit that he draws on
+the blackboard.
 
 ## Examples
 

@@ -387,22 +387,36 @@ def stamp(t):
     return f"{ms // 3600000:02d}:{ms // 60000 % 60:02d}:{ms // 1000 % 60:02d},{ms % 1000:03d}"
 
 
+def _halves(text):
+    """Two rows, about as long as each other, and not in the middle of a thought."""
+    for turn in (" kehrt sich die ", " the base-collector "):
+        if turn in text:                                # the two lines of the song
+            return text.replace(turn, "\n" + turn.lstrip(), 1)
+    w = text.split()
+
+    def bad(i):
+        p, q = " ".join(w[:i]), " ".join(w[i:])
+        return abs(len(p) - len(q)) - 14 * (p[-1] in ",.!?:") + 60 * (q[0] in "…–") * (not q.startswith("– "))
+    i = min(range(1, len(w)), key=bad)
+    return " ".join(w[:i]) + "\n" + " ".join(w[i:])
+
+
 def srt(path, language):
     """For whoever wants them: German and English, line by line."""
     rows = []
-    for x in song.LINES:
+    for x in sorted(song.LINES, key=lambda x: x.start):
         text = x.text if language == "de" else x.english
         if text:
             a = x.start - 0.15
             b = x.times()[-1][2] + 0.25 if x.notes else x.start + _lengths().get(x.id, 1.5) + 0.2
-            rows.append([a, b, text if x.who in ("prof", "all") else "– " + text])
-    rows.sort()
+            last = rows[-1] if rows else [0, -9, ""]
+            if x.take == "um" and a < last[1] + 1.1 and (last[2] == "– " + text or not last[2].endswith(text)):
+                # The echo belongs to the line before, there is no time for more.
+                last[1:] = b, f"{last[2]} – {text}"
+            else:
+                rows.append([a, b, text if x.who in ("prof", "all") else "– " + text])
     for p, q in zip(rows, rows[1:]):
-        p[1] = min(p[1], q[0] - 0.02) if q[0] - p[0] > 0.7 else p[1]
+        p[1] = min(p[1], q[0] - 0.02)
     with open(path, "w", encoding="utf8") as f:
         for k, (a, b, text) in enumerate(rows, 1):
-            if len(text) > 44:
-                w = text.split()
-                i = min(range(1, len(w)), key=lambda i: abs(len(" ".join(w[:i])) - len(" ".join(w[i:]))))
-                text = " ".join(w[:i]) + "\n" + " ".join(w[i:])
-            f.write(f"{k}\n{stamp(max(a, 0))} --> {stamp(b)}\n{text}\n\n")
+            f.write(f"{k}\n{stamp(max(a, 0))} --> {stamp(b)}\n{_halves(text) if len(text) > 44 else text}\n\n")

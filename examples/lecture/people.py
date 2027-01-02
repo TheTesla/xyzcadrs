@@ -153,8 +153,10 @@ class Professor(Puppet):
                 q = root.inside(g.at(-0.030 + 0.006 * s, 0.088 - 0.046 * s, 0.072))
                 p = self.blend(p, "right", right, q, r @ unit((0.52 - 0.10 * s, -0.85, -0.10)), r @ np.array([0.25, 0.35, 1.0]), 0.86, (-1.0, 0.1, -0.35))
             if left > 0:
-                q = root.inside(g.at(fret(self.neck_at) - 0.012, -0.098, 0.052))
-                p = self.blend(p, "left", left, q, r @ unit((-0.10, 1.0, -0.12)), r @ np.array([0.05, 0.10, 1.0]), 0.34, (0.45, -1.0, 0.25))
+                # High up the arm has to go around the lower horn.
+                h = smooth(self.neck_at, 6.5, 9)
+                q = root.inside(g.at(fret(self.neck_at) - 0.012, -0.098, 0.052 + 0.018 * h))
+                p = self.blend(p, "left", left, q, r @ unit((-0.10, 1.0, -0.12)), r @ np.array([0.05, 0.10, 1.0]), 0.34, mix(np.array([0.45, -1.0, 0.25]), np.array([0.6, -0.6, 0.55]), h))
         return super().build(pic, p, seen)
 
     @staticmethod

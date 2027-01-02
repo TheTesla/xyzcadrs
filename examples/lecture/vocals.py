@@ -14,6 +14,7 @@ import random
 import sys
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import replace
+from glob import glob
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.append(os.path.join(HERE, "..", "eight"))
@@ -54,14 +55,17 @@ def plan(choice, folder):
     def add(file, line, bus, db=0.0, pan=0.0, notes=None, **how):
         jobs.append(dict(file=file, line=line.id, start=line.start, bus=bus, db=db, pan=pan, notes=notes, how=how))
 
+    def rows(take):
+        """What was chosen by hand, or has the most points, or is just there."""
+        return CHOSEN.get(take) or [q["file"] for q in choice.get(take, []) if "/takes/" in q["file"] or take != "hook"] or sorted(glob(f"{folder}/takes/{take}_*.wav"))
+
     def best(take, n=0):
-        rows = CHOSEN.get(take) or [q["file"] for q in choice[take] if "/takes/" in q["file"] or take != "hook"]
-        return rows[min(n, len(rows) - 1)]
+        return rows(take)[min(n, len(rows(take)) - 1)]
     for x in LINES:
         kind = song.TAKES[x.take][0]
         if x.notes is None:
             if kind == "crowd":
-                for k, q in enumerate(CHOSEN[x.take]):
+                for k, q in enumerate(rows(x.take)[:9]):
                     add(q, x, "class_speech", r.uniform(-4, 0), r.uniform(-0.8, 0.8), late=abs(r.gauss(0, 0.02)) * (k > 0))
             else:
                 add(best(x.take, x.rank), x, "class_speech" if kind == "student" else "speech", pan=0.15 if kind == "student" else 0.0)
@@ -76,7 +80,7 @@ def plan(choice, folder):
             continue
         if x.who in ("prof", "all"):
             how = singers.manner(x.take)
-            if x.take == "count":
+            if x.take == "count" and "count" in CHOSEN:
                 # The best "N, P, N" is at the end of the first verse.
                 add(CHOSEN["count"][0], x, "lead", notes=x.notes, skip=7, flow=True, own=True)
                 continue
@@ -87,12 +91,12 @@ def plan(choice, folder):
         if x.id in CHOIR or x.take == "hook" and x.who == "class":
             n, thirds = CHOIR[x.id]
             tag = x.take == "tag"
-            rows = [q for q in choice["hook"] if "/cast/" in q["file"]][:9]
+            class_ = [q for q in choice["hook"] if "/cast/" in q["file"]][:9]
             for k in range(n):
-                q = rows[k % len(rows)]
+                q = class_[k % len(class_)]
                 notes = [replace(v, pitch=THIRD[v.pitch]) for v in x.notes] if k >= n - thirds else x.notes
                 add(q["file"], x, "choir", r.uniform(-2.5, 0), (-1) ** k * r.uniform(0.25, 0.95), notes, up=up + q["up"], late=0.004 + abs(r.gauss(0, 0.011)), off=r.gauss(0, 0.07), tremble=r.uniform(0.15, 0.35),
-                    formant=0.12 + (0.05 * r.choice((-1, 1)) if k >= len(rows) else 0), skip=HALF if tag else 0)
+                    formant=0.12 + (0.05 * r.choice((-1, 1)) if k >= len(class_) else 0), skip=HALF if tag else 0)
     return jobs
 
 
