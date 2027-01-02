@@ -387,12 +387,12 @@ def main(folder):
         q = {k: f.result() for k, f in q.items()}
         clean, lick = q.pop("chords")
         lead = q["lead"]
-        key = lead + 0.5 * q["choir"].sum(0) + 0.3 * q["shout"].sum(0)
-        q["guitars"], clean, q["drums"] = do(step_back, q["guitars"], key, 7.5), do(step_back, clean, key, 4.0), do(step_back, q["drums"], key, 3.5)
+        key = lead + 0.5 * q["choir"].sum(0) + 0.3 * q["shout"].sum(0) + q["speech"]
+        q["guitars"], clean, q["drums"], q["solo"] = do(step_back, q["guitars"], key, 7.5), do(step_back, clean, key, 4.0), do(step_back, q["drums"], key, 3.5), do(step_back, q["solo"], q["speech"], 7.0)
         far = do(room, 0.20 * lead + 0.10 * q["double"].sum(0) + 0.20 * q["choir"].sum(0) + 0.24 * q["shout"].sum(0), 1.5, 4200, 0.022)
         hall = do(room, 0.30 * q["speech"] + 0.34 * q["others"].sum(0), 0.7, 4200)
         wings = do(last_words, lead)
-        guitars, clean, q["drums"] = q["guitars"].result(), clean.result(), q["drums"].result()
+        guitars, clean, q["drums"], q["solo"] = q["guitars"].result(), clean.result(), q["drums"].result(), q["solo"].result()
         near = do(room, 0.35 * q["drums"].mean(0) + 0.10 * guitars.mean(0) + 0.5 * clean.mean(0) + 0.6 * lick.mean(0) + 0.35 * q["solo"].mean(0) + 0.55 * q["stomps"].mean(0), 1.1, 5200)
         wet = {k: do(room, q[k][1], 1.0, 4200) for k in ("film", "song")}
         voices = np.stack([lead, lead]) + q["double"] + q["choir"] + q["shout"] + far.result() + wings.result()

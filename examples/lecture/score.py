@@ -79,7 +79,7 @@ def _keys():
     to(START["verse2"] - 0.1, 0.1, 5)
     to(word("w1", "Strom")[0], 2.6, 28)
     to(word("w2", "bis")[0], 2.2, EDGE - 2)
-    to(word("w3", "U")[0], 0.1, OFF)
+    to(word("w3", "U")[0] - 0.12, 0.08, OFF)
     to(word("w3", "drei")[0] - 0.05, 0.16, 19.5)
     to(word("w3", "null")[0] - 0.05, 0.16, EDGE)
     to(word("both", "auch")[0] - 0.05, 0.2, FULL)
@@ -101,8 +101,13 @@ def _keys():
 KEYS = _keys()
 
 
-def volume(t):
+def turned(t):
     """In the lab he turns the knob: 0 quiet, 1 loud."""
+    return ease((t - LINE["loud"].start - 0.95) / 1.3)
+
+
+def volume(t):
+    """And so it gets louder, until the band comes in."""
     return ease((t - LINE["loud"].start - 0.95) / 2.6)
 
 

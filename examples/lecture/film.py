@@ -290,7 +290,8 @@ BLUE, RED, WARM = vec(0.10, 0.32, 1.0), vec(1.0, 0.13, 0.05), vec(1.0, 0.86, 0.6
 def lights(pic, t, place, who):
     k = loud(t)
     c = BLUE + (RED - BLUE) * plus(t)
-    beat = 0.72 + 0.28 * near(t) if k > 0.9 else 1.0
+    # Red light hardly pulses with the beat: that would be a flash for the eye.
+    beat = 1 - (0.28 - 0.18 * plus(t)) * (1 - near(t)) if k > 0.9 else 1.0
     full = max(0.0, 1 - 1.15 * k)
     front = place.startswith(("stage", "hall", "show"))
     people_ = place.startswith(("hall", "class"))
@@ -328,6 +329,11 @@ def lights(pic, t, place, who):
     tint = (1 - k) * vec(1, 1, 1.02) + k * (0.6 * c + 0.5)
     pic.look.update(ambient=tuple(dim * tint + 0.010 * k * c), haze=0.004 + 0.030 * k, mist=tuple(0.005 * k * c + 0.001), exposure=1.08, vignette=0.25 + 0.1 * k, grain=0.012, bloom=0.05 + 0.05 * k,
                     sky=(0, 0, 0), zenith=(0, 0, 0))
+
+
+def reading_light(pic, much):
+    """A little lamp for who looks at the needle."""
+    pic.lamp((1.35, 1.60, 2.1), tuple(much * WARM), 0.12, aim=(1.95, 1.0, 0.98), cone=(16, 26))
 
 
 H.stuff("beam_b", a="#4a9cff", glow=14.0)
@@ -629,7 +635,7 @@ def pre(s, prof, c, n):
         windmill(prof, last)
         c.pose(last - 0.1, "fists", 0.2)
         c.face(last, 0.2, smile=1.0, brows=(0.6, 0.2))
-        s.shot(u - 0.10, Camera((1.55, 1.22, 2.45), (1.98, 1.03, 0.98), 50, lens=0.010), "stage", name="p1_amp")
+        s.shot(u - 0.10, Camera((1.55, 1.22, 2.45), (1.98, 1.03, 0.98), 50, lens=0.010), "stage", each=lambda pic, t: reading_light(pic, 1.2), name="p1_amp")
         s.shot(u + 6 * EIGHTH, Camera((0.10, 0.95, 3.75), (0.15, 1.22, 1.7), 36, lens=0.006, shake=1.0).to(u + 6 * EIGHTH, 2.0, eye=(0.15, 0.85, 3.5)), "stage", name="p1_prof")
     else:
         c.rise(off - 0.12)
@@ -685,7 +691,7 @@ def chorus1(s, prof, c):
     c.pose(t, "wave", 0.25)
     c.face(t, 0.3, smile=1.0, brows=(0.6, 0.2), lids=0.1)
     s.shot(t - 0.05, Camera((0.0, 1.35, 5.9), (0.0, 1.66, 0.3), 31, lens=0.0).to(t, 3.4, eye=(0.0, 1.45, 5.2)), "show", name="c1_wide")
-    s.shot(k - 0.05, Camera((1.65, 1.20, 2.55), (2.0, 1.02, 0.98), 47, lens=0.008).to(k, 2.6, eye=(1.72, 1.12, 2.05), aim=(1.86, 1.00, 0.98)), "show", name="c1_amp")
+    s.shot(k - 0.05, Camera((1.65, 1.20, 2.55), (2.0, 1.02, 0.98), 47, lens=0.008).to(k, 2.6, eye=(1.72, 1.12, 2.05), aim=(1.86, 1.00, 0.98)), "show", each=lambda pic, t: reading_light(pic, 2.4), name="c1_amp")
     s.shot(top + 0.24, Camera((-0.5, 1.35, 1.75), (0.0, 1.10, 4.7), 24, lens=0.005, shake=2.0), "class", name="c1_um")
     signs(c, 1)
     m = word("plus1", "mi")[0]
@@ -762,17 +768,18 @@ def chorus2(s, prof, c):
     m = word("plus2", "mi")[0]
 
     def steps(pic, t):
+        v = max(t, m + 0.10)                            # nothing is left of the "um!" before
         I.light(pic, 1.0)
-        I.ground(pic, t)
+        I.ground(pic, v)
         I.spout(pic)
-        I.waiting(pic, t)
-        I.running(pic, t)
-        I.pile(pic, t)
+        I.waiting(pic, v)
+        I.running(pic, v)
+        I.pile(pic, v)
         q = "minus" if t < word("plus2", "null")[0] - 0.05 else "zero" if t < word("plus2", "plus")[0] - 0.05 else "plus"
         t0 = dict(minus=m, zero=word("plus2", "null")[0], plus=word("plus2", "plus")[0])[q]
         grow = 0.6 + 0.4 * soft((t - t0 + 0.05) / 0.12) + 0.06 * near(t)
         neon_sign(pic, q, Place((2.35, 1.40, -0.9)), 1.55 * grow, dict(minus="neon_b", zero="neon", plus="neon_r")[q], 0.085)
-    s.shot(m - 0.16, Camera((0.45, 1.25, 7.4), (0.65, 0.02, 0), 32, lens=0.02).to(m, 4.3, eye=(0.45, 1.20, 6.6)), "inside", each=steps, name="c2_steps", only=())
+    s.shot(m - 0.05, Camera((0.45, 1.25, 7.4), (0.65, 0.02, 0), 32, lens=0.02).to(m, 4.3, eye=(0.45, 1.20, 6.6)), "inside", each=steps, name="c2_steps", only=())
     z = word("plus2", "und")[0]
     last = word("plus2", "Schluss")[0]
     mark(prof, z - 0.05, -0.1, 1.9, 0)
@@ -799,7 +806,7 @@ def lab(s, prof, c):
     mark(prof, big - 0.06, 0.85, 1.58, 20)
     prof.score(big - 0.06, 0, lean=4, smile=1.0, brows=(0.3, 1.0), lids=0.3, see=(0.5, 1.3, 4.5), head=(0, 6, 0))
     s.shot(big - 0.06, Camera((1.05, 1.35, 3.35), (0.98, 1.41, 1.5), 40, lens=0.010), "stage", name="l_grin")
-    s.shot(big + 0.85, Camera((1.95, 1.10, 2.0), (2.10, 0.985, 0.98), 62, lens=0.006).to(big + 0.85, 1.6, eye=(2.02, 1.05, 1.85)), "stage", name="l_knob", without=("prof",))
+    s.shot(big + 0.85, Camera((1.95, 1.10, 2.0), (2.08, 0.985, 0.98), 62, lens=0.006).to(big + 0.95, 1.3, eye=(2.06, 1.05, 1.90), aim=(2.16, 0.985, 0.98), zoom=56), "stage", name="l_knob", without=("prof",))
     q = big + 2.35
     c.face(q, 0.15, lean=-8, brows=(1.0, 0.2), smile=1.0, lids=0.0, blow=(0, 0.08, -0.12))
     c.face(q + 1.4, 0.4, lean=0, blow=(0, 0, 0), lids=0.12)
@@ -870,7 +877,7 @@ def chorus3(s, prof, c):
     c.pose(t - 0.1, "wave", 0.2)
     c.face(t, 0.2, smile=1.0, brows=(0.9, 0.2), lids=0.05)
     rain = lambda pic, t_: confetti(pic, t_, t)
-    s.shot(t - 0.05, Camera((-1.6, 2.75, 8.1), (0.0, 1.35, 1.6), 23, lens=0.0).to(t, 3.4, eye=(0.9, 2.45, 7.4)), "hall_show", each=rain, name="c3_wide")
+    s.shot(t - 0.05, Camera((0.32, 2.20, 8.2), (0.0, 1.60, 1.6), 25, lens=0.0).to(t, 3.4, eye=(-0.20, 3.05, 7.4), aim=(0.0, 1.35, 1.6)), "hall_show", each=rain, name="c3_wide")
     s.shot(k - 0.05, Camera((0.9, 1.30, 1.55), (-0.1, 1.15, 4.7), 23, lens=0.004, shake=2.0).to(k, 2.5, eye=(-0.9, 1.35, 1.55)), "class", each=rain, name="c3_class")
     s.shot(top - 0.12, Camera((0.0, 0.62, 4.3), (0.0, 1.35, 1.6), 27, lens=0.003, shake=2.0), "show", name="c3_spin")
     signs(c, 3)
@@ -885,17 +892,18 @@ def chorus3(s, prof, c):
     c.pose(a - 0.1, "wave", 0.25)
 
     def party(pic, t_):
-        c_ = BLUE + (RED - BLUE) * plus(t_)
+        v = max(t_, a + 0.10)                           # nothing is left of the line before
+        c_ = BLUE + (RED - BLUE) * plus(v)
         I.light(pic, 0.75)
         b = score.beat(t_)
         pic.lamp((2.5 * math.sin(math.pi * b / 4), 3.5, 2.2), tuple(60 * c_), 0.2)
-        I.ground(pic, t_)
+        I.ground(pic, v)
         I.spout(pic)
-        I.waiting(pic, t_)
-        I.running(pic, t_)
-        I.pile(pic, t_)
-        I.dripping(pic, t_, [a + BEAT * q for q in range(9)])
-        I.numbers(pic, t_, (2.95, 1.35, -0.4))
+        I.waiting(pic, v)
+        I.running(pic, v)
+        I.pile(pic, v)
+        I.dripping(pic, v, [a + BEAT * q for q in range(9)])
+        I.numbers(pic, v, (2.95, 1.35, -0.4))
     s.shot(a - 0.08, Camera((-2.6, 1.3, 5.4), (0.3, 0.0, 0), 30, lens=0.02).to(a, 3.3, eye=(2.2, 1.0, 5.8), aim=(0.55, -0.1, 0)), "inside", each=party, name="c3_inside", only=())
     s.shot(k - 0.05, Camera((0.0, 1.70, 0.42), (0.0, 1.25, 4.8), 21, lens=0.003, shake=1.0).to(k, 2.2, eye=(0.0, 2.15, 0.36)), "hall_show", each=rain, name="c3_back", without=())
     s.shot(top - 0.12, Camera((0.0, 1.35, 5.4), (0.0, 1.60, 0.6), 30, lens=0.0, shake=2.0), "show", name="c3_front")
@@ -965,7 +973,7 @@ def outro(s, prof, c):
     prof.score(g + 1.9, 0.40, lean=38, head=(0, 16, 0))
     prof.score(g + 2.75, 0.45, lean=0, head=(0, 0, 0))
     s.shot(g, Camera((0.55, 1.62, 1.75), (0.05, 0.98, 4.7), 25, lens=0.004).to(g, 1.8, eye=(0.35, 1.58, 1.95)), "class_in", name="o_knock")
-    s.shot(g + 1.60, Camera((0.0, 1.98, 5.75), (0.0, 1.20, 0.9), 22, lens=0.0).to(g + 1.6, 2.0, eye=(0.0, 1.90, 5.35)), "hall_out", name="o_bow")
+    s.shot(g + 1.60, Camera((0.0, 1.95, 5.22), (0.0, 1.35, 0.9), 24, lens=0.0).to(g + 1.6, 2.0, eye=(0.0, 1.88, 4.90)), "hall_out", name="o_bow")
 
 
 SCENES = dict(hall=hall_)

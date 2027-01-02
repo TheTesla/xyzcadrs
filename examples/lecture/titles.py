@@ -161,6 +161,18 @@ def shown(i):
     return comes(k), min(TIMES[i][2] + 0.30, comes(k + 1) - 0.01 if k + 1 < len(ORDER) else 1e9)
 
 
+def spots(f, row):
+    """Where every syllable begins, and how long the whole row is. The font
+    moves letters closer together, but not across the gap between two words."""
+    out, x, now = [], 0.0, ""
+    for s, _, _ in row:
+        out.append(x + f.getlength(now + s) - f.getlength(s))
+        now += s
+        if s.endswith(" "):
+            x, now = x + f.getlength(now), ""
+    return out, x + f.getlength(now) - (f.getlength(" ") if row[-1][0].endswith(" ") else 0)
+
+
 def color_at(t):
     return RED if score.sign(t + 0.08) > 0 else BLUE
 
@@ -175,20 +187,18 @@ def karaoke(frame, t):
         seen = smooth(t, a, a + 0.12) * (1 - smooth(t, b - 0.10, b))
         size = round(h * 0.062)
         f = font("Fredoka", size)
-        wide = max(f.getlength("".join(s for s, _, _ in r)) for r in rows)
+        wide = max(spots(f, r)[1] for r in rows)
         if wide > 0.90 * w:
             size = int(size * 0.90 * w / wide)
             f = font("Fredoka", size)
         foot = h * (0.925 if len(rows) == 1 else 0.825)
         places, above = [], []
         for k, r in enumerate(rows):
-            x = (w - f.getlength("".join(s for s, _, _ in r).rstrip())) / 2
+            begins, long = spots(f, r)
             base = foot + k * size * 1.60
-            done = ""
-            for s, q0, q1 in r:
-                left = x + f.getlength(done)
+            for (s, q0, q1), left in zip(r, begins):
+                left += (w - long) / 2
                 mid = left + f.getlength(s.rstrip()) / 2
-                done += s
                 places.append((q0, q1, mid, base - size * 1.08))
                 u = smooth(t, q0 - 0.03, q0 + 0.05)
                 turning = s.strip().lower().startswith("um") and i.startswith(("hook", "tag", "crowd"))
@@ -241,6 +251,8 @@ def calls(frame, t):
     for i, (c, left, top) in CALLS.items():
         x = LINE[i]
         a, b = x.start - 0.03, x.times()[-1][1] + 0.50
+        if i == "satt":                                 # the last word before the song goes on
+            b = START["chorus2"] - 0.06
         if a < t < b:
             layer, _ = letters(x.text, round(h * 0.135), c)
             layer = scaled(layer, max(pop(t, a), 0.05))

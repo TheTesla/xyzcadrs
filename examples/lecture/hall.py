@@ -546,7 +546,7 @@ def amplifier(pic, t, tone=1.0, p=AMPLIFIER, shake=0.0):
 def knob(t, ib):
     """-1 forward active, 0 on the edge, 1 saturated."""
     if score.swing(t) is not None:                      # the signal swings, the knob does not
-        return -0.55 + 1.55 * score.volume(t)
+        return -0.55 + 1.55 * score.turned(t)
     return -1 + ib / 43.0 if ib < 43 else min((ib - 43) / 17, 1)
 
 

@@ -178,8 +178,8 @@ line("v2", "prof", "verse1", 15, "Das müssen Sie im Halbschlaf noch erkennen!",
      notes_="Das/G3 müs- sen Sie im Halb-/A3 schlaf/G3 noch er-/F#3 ken-/F#3/2 nen!/D3/2")
 line("v3", "prof", "verse1", 31, "Ein kleiner Strom fließt in die Basis rein,", "A little current flows into the base,",
      notes_="Ein/E3 klei- ner Strom/G3 fließt in/A3 die Ba-/C4 sis/A3 rein,/A3/4")
-line("v4", "prof", "verse1", 47, "mal hundert – schon ist er nicht mehr klein!", "times a hundred – now it's small no more!",
-     notes_="mal/G3 hun-/B3 dert/G3 .1 schon/G3 ist er nicht/A3 mehr klein!/A3/4")
+line("v4", "prof", "verse1", 47, "mal hundert, schon ist er nicht mehr klein!", "times a hundred, now it's small no more!",
+     notes_="mal/G3 hun-/B3 dert,/G3 .1 schon/G3 ist er nicht/A3 mehr klein!/A3/4")
 
 for _p, _n in (("pre1", 1), ("pre2", 2)):
     line(f"ask1{_n}", "prof", _p, 0, "Basis-Emitter-Diode?", "Base-emitter diode?", "ask1", ASK1, _n - 1)
