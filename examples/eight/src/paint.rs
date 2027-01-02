@@ -208,6 +208,13 @@ impl Stuff {
                 let speck = (noise(q * (31.0 * s)) - 0.72).step(0.0, 0.05);
                 ((speck + (h - 0.5) * self.extra).sat(), h, one)
             }
+            stuff::HAIR if p.kind == kind::WIRE => {
+                // Combed along the strand, each one in its own way.
+                let (x, y, l) = p.strand(q);
+                let r = (p.rot[0] + p.rot[3]) * 97.0 + 40.0;
+                let h = noise(v(x * 4.5, y * 4.5, l * (0.10 * s) + r)) * 0.75 + noise(v(x * 10.0, y * 10.0, l * (0.16 * s) - r)) * 0.45;
+                (h * self.extra, h, h * 0.5 + 0.6)
+            }
             stuff::HAIR => {
                 let a = q.x.atan2(q.z);
                 let h = noise(v(a * 9.0, q.y * (0.35 * s), F::from(1.0))) * 0.6

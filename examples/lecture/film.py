@@ -955,7 +955,7 @@ def outro(s, prof, c):
     s.shot(e, Camera((0.15, 1.32, 2.25), (0.56, 1.12, 4.0), 31, lens=0.012), "class_in", name="o_question")
     prof.score(m - 0.1, 0.25, brows=(0.9, 0.2), smile=0.5, head=(0, 5, 4), lids=0.3)
     prof.score(m + 1.5, 0.25, brows=(1.0, 0.6), smile=0.9)
-    s.shot(m - 0.12, Camera((0.45, 1.42, 3.3), (0.02, 1.45, 1.7), 40, lens=0.012).to(m + 0.6, 2.3, eye=(0.30, 1.42, 3.0)), "stage_out", name="o_mosfet")
+    s.shot(m - 0.12, Camera((-0.02, 1.42, 3.28), (-0.26, 1.45, 1.7), 40, lens=0.010).to(m + 0.6, 2.3, eye=(-0.05, 1.42, 3.14)), "stage_out", name="o_mosfet")
     c.face(n - 0.12, 0.12, brows=(1.0, -1.0), lids=0.0, smile=-0.5, lean=6, see=prof)
     s.shot(n - 0.14, Camera((-0.3, 1.38, 1.9), (0.0, 1.08, 4.7), 26, lens=0.006), "class_in", name="o_no")
     prof.score(y - 0.1, 0.1, brows=(0.6, 0.9), smile=0.8, head=(0, 10, 0))

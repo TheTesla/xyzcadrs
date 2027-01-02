@@ -139,6 +139,75 @@ impl Prim {
         }
     }
 
+    /// The point of a bent wire that is nearest: how far along it is, from 0
+    /// to 1, and the way from there to `p`.
+    #[inline(always)]
+    fn nearest(&self, p: V) -> (F, V) {
+        // Five straight pieces tell where to look. Then Newton finds the spot
+        // on the curve itself, or a thick wire would show its joints.
+        const N: usize = 5;
+        let q = &self.rot;
+        let flat = if self.round > 0.0 { 0.0 } else { 1.0 };
+        let p = v(p.x - q[0], p.y - q[1], (p.z - q[2]) * flat);
+        let d: P3 = std::array::from_fn(|n| (q[3 + n] - q[n]) * if n == 2 { flat } else { 1.0 });
+        let e: P3 = std::array::from_fn(|n| (q[n] - 2.0 * q[3 + n] + q[6 + n]) * if n == 2 { flat } else { 1.0 });
+        let at = |t: f32| -> P3 { std::array::from_fn(|n| t * (2.0 * d[n] + t * e[n])) };
+        let (mut best, mut t) = (F::from(1e9), F::from(0.0));
+        let mut from = at(0.0);
+        for i in 0..N {
+            let to = at((i + 1) as f32 / N as f32);
+            let s = [to[0] - from[0], to[1] - from[1], to[2] - from[2]];
+            let l = 1.0 / (s[0] * s[0] + s[1] * s[1] + s[2] * s[2]).max(1e-12);
+            let w = v(p.x - from[0], p.y - from[1], p.z - from[2]);
+            let h = (w.x.fma(s[0] * l, w.y.fma(s[1] * l, w.z * (s[2] * l)))).sat();
+            let w = v(w.x - h * s[0], w.y - h * s[1], w.z - h * s[2]);
+            let far = dot(w, w);
+            let here = far.lt(best);
+            best = here.pick(far, best);
+            t = here.pick((h + i as f32) * (1.0 / N as f32), t);
+            from = to;
+        }
+        let off = |t: F| v(p.x - t * (t * e[0] + 2.0 * d[0]), p.y - t * (t * e[1] + 2.0 * d[1]), p.z - t * (t * e[2] + 2.0 * d[2]));
+        let (first, start) = (t, off(t));
+        let mut w = start;
+        for _ in 0..2 {
+            let g = v(t * e[0] + d[0], t * e[1] + d[1], t * e[2] + d[2]);
+            let slope = dot(g, g) * 2.0 - w.x.fma(e[0], w.y.fma(e[1], w.z * e[2]));
+            // Beyond the middle of the bend there is nothing to find.
+            let step = slope.gt(1e-9).pick(dot(w, g) * slope.max(1e-9).inv(), 0.0);
+            t = (t + step.max(-0.2).min(0.2)).sat();
+            w = off(t);
+        }
+        // Never farther away than at the start, or rays would step too far.
+        let good = dot(w, w).le(dot(start, start));
+        (good.pick(t, first), good.pick3(w, start))
+    }
+
+    /// For lines that follow a bent wire: where a point is around it (on a
+    /// circle of radius 1) and along it, in meters.
+    #[inline(always)]
+    pub fn strand(&self, p: V) -> (F, F, F) {
+        let q = &self.rot;
+        let (t, w) = self.nearest(p);
+        let d: P3 = std::array::from_fn(|n| q[3 + n] - q[n]);
+        let e: P3 = std::array::from_fn(|n| q[6 + n] - q[3 + n]);
+        // The curve lies in a plane: what stands on it does not twist.
+        let mut up = [d[1] * e[2] - d[2] * e[1], d[2] * e[0] - d[0] * e[2], d[0] * e[1] - d[1] * e[0]];
+        if up.iter().map(|x| x * x).sum::<f32>() < 1e-14 {
+            up = if d[1].abs() > d[0].abs() { [0.0, -d[2], d[1]] } else { [-d[2], 0.0, d[0]] };
+        }
+        let l = 1.0 / up.iter().map(|x| x * x).sum::<f32>().sqrt().max(1e-12);
+        let y = w.x.fma(up[0] * l, w.y.fma(up[1] * l, w.z * (up[2] * l)));
+        let rest = v(w.x - y * (up[0] * l), w.y - y * (up[1] * l), w.z - y * (up[2] * l));
+        let g = v(t * (e[0] - d[0]) + d[0], t * (e[1] - d[1]) + d[1], t * (e[2] - d[2]) + d[2]);
+        // Towards the middle of the bend or away from it?
+        let side = v(g.y * up[2] - g.z * up[1], g.z * up[0] - g.x * up[2], g.x * up[1] - g.y * up[0]);
+        let x = dot(rest, side).lt(0.0).pick(-1.0, 1.0) * dot(rest, rest).sqrt();
+        let r = len2(x, y).max(1e-6).inv();
+        let long = [q[6] - q[0], q[7] - q[1], q[8] - q[2]].iter().map(|x| x * x).sum::<f32>().sqrt();
+        (x * r, y * r, t * long)
+    }
+
     #[inline(always)]
     fn solid(&self, p: V) -> F {
         let [a, b, c, _] = self.size;
@@ -188,31 +257,15 @@ impl Prim {
                 s * (ax.fma(ax, ay * ay)).min(bx.fma(bx, by * by)).sqrt() - r
             }
             kind::WIRE => {
-                // Eight straight pieces are as good as the curve. With `round`
-                // it goes straight through along z, like a line drawn by a knife.
-                const N: usize = 8;
-                let q = &self.rot;
-                let flat = if r > 0.0 { 0.0 } else { 1.0 };
-                let at = |t: f32| -> P3 {
-                    let (i, j, k) = ((1.0 - t) * (1.0 - t), 2.0 * t * (1.0 - t), t * t);
-                    std::array::from_fn(|n| q[n] * i + q[3 + n] * j + q[6 + n] * k)
-                };
-                let mut best = F::from(1e9);
-                let mut from = at(0.0);
-                for i in 0..N {
-                    let to = at((i + 1) as f32 / N as f32);
-                    let e = [to[0] - from[0], to[1] - from[1], (to[2] - from[2]) * flat];
-                    let l = e[0] * e[0] + e[1] * e[1] + e[2] * e[2];
-                    let w = v(p.x - from[0], p.y - from[1], (p.z - from[2]) * flat);
-                    let h = ((w.x * e[0] + w.y * e[1] + w.z * e[2]) * (1.0 / l.max(1e-12))).sat();
-                    let d = len3(w.x - h * e[0], w.y - h * e[1], w.z - h * e[2]);
-                    best = best.min(d - (h + i as f32) * ((b - a) / N as f32) - a);
-                    from = to;
-                }
+                // With `round` it goes straight through along z, like a line
+                // drawn by a knife.
+                let (t, w) = self.nearest(p);
+                let d = len3(w.x, w.y, w.z) - t * (b - a) - a;
                 if r > 0.0 {
-                    best.max((p.z - (q[2] + q[5] + q[8]) / 3.0).abs() - r)
+                    let q = &self.rot;
+                    d.max((p.z - (q[2] + q[5] + q[8]) / 3.0).abs() - r)
                 } else {
-                    best
+                    d
                 }
             }
             kind::HALF => p.y,

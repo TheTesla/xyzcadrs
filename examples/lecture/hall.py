@@ -215,9 +215,13 @@ def board_map(kind):
         text(d, 0, -0.66, "I_{C} = B · I_{B}", 52, anchor="m")
 
     def mosfet(d):
-        text(d, 0, 0.40, "Kapitel 8", 90, BLUE, anchor="m")
-        text(d, 0, 0.05, "Der MOSFET", 190, name="CabinSketch", anchor="m")
-        text(d, 0, -0.34, "(alles andersherum)", 90, YELLOW, anchor="m")
+        # He stands in front of the middle.
+        text(d, -1.21, 0.40, "Kapitel 8", 80, BLUE, anchor="m")
+        text(d, -1.21, 0.05, "MOSFET", 165, name="CabinSketch", anchor="m")
+        text(d, -1.21, -0.30, "(alles andersherum)", 80, YELLOW, anchor="m")
+        text(d, 1.24, 0.40, "Sättigung:", 80, anchor="m")
+        text(d, 1.24, 0.07, "U_{DS} > U_{GS} − U_{th}", 92, anchor="m")
+        text(d, 1.24, -0.30, "Hier verstärkt er!", 80, YELLOW, anchor="m")
     return _written(dict(intro=intro, song=song_, mosfet=mosfet)[kind], dict(intro=3, song=5, mosfet=9)[kind])
 
 
