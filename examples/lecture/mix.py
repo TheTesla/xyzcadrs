@@ -100,7 +100,7 @@ def echo(x, seconds, again=0.35, n=4):
 
 def pan(x, p):
     a = (p + 1) * math.pi / 4
-    return np.stack([x * math.cos(a), x * math.sin(a)]) * math.sqrt(2)
+    return np.stack([x * np.cos(a), x * np.sin(a)]) * math.sqrt(2)
 
 
 # ----------------------------------------------------------------- noises
@@ -354,14 +354,16 @@ def last_words(lead):
 
 def air():
     """What an empty room sounds like, before and after the music."""
+    noises.rng.start("air")
     x = np.stack([low(noise(30.0)[:30 * SR], 380, 1) for _ in range(2)])
     x = np.tile(x, (1, N // x.shape[1] + 1))[:, :N]
     x = x * np.interp(np.arange(N) / SR, [0, 0.3, START["riff"] - 0.05, START["riff"], END + 0.2, END + 1.2, song.LENGTH], [0.3, 1, 1, 0, 0, 1, 1])
     return x * db(-52.0 - sound.loudness(x[:, :12 * SR]))
 
 
-def master(x, folder, name):
-    """Glue, a little warmth, and as loud as it may be."""
+def master(x, folder, name, begin=None):
+    """Glue, a little warmth, and as loud as it may be. The record begins
+    later than the film."""
     x = compress(x, -14, 1.7, 0.020, 0.20)
     x = peak(peak(peak(shelf(x, 90, 0.5), 150, 0.6, 3.5), 1500, 0.6, -2.5), 9500, 0.6, 2.5)
     x = x * db(-12.6 - sound.loudness(x[:, int(START["riff"] * SR):int(END * SR)]))
@@ -369,8 +371,8 @@ def master(x, folder, name):
     t = np.arange(N) / SR
     x = x * np.clip(t / 0.05, 0, 1) * np.clip((song.LENGTH - t) / 0.35, 0, 1)
     if name == "song":
-        # "Today we will do it ... loud." is where the record begins.
-        a = LINE["seven"].start + 3.35
+        # "Today we will do it ... loud."
+        a = LINE["seven"].start + 3.35 if begin is None else begin
         x = x[:, int(a * SR):] * np.clip((t[int(a * SR):] - a) / 0.08, 0, 1)
     wavfile.write(f"{folder}/{name}.wav", SR, x.T.astype(np.float32))
     return f"{name}: {sound.loudness(x):.1f} LUFS, peak {20 * math.log10(np.abs(x).max()):.1f} dB, limiter up to {cut:.1f} dB"

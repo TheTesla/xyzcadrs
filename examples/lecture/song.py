@@ -71,7 +71,7 @@ def notes(line, first=0.0):
             else:
                 p = pitch(q)
         text, _, sound = s.partition("=")
-        out.append(Note(text, (sound or text).strip("-?!,.:…–").lower(), t, n, p))
+        out.append(Note(text, (sound or text).strip("-?!,.:…–").replace("'", "").lower(), t, n, p))
         t += n
     return out
 

@@ -20,6 +20,7 @@ stuff("rubber", a="#f1ece0", rough=0.5)
 stuff("gold_wire", a="#d9a441", rough=0.22, metal=1.0)
 # The guitar
 stuff("lacquer", a="#c4161c", rough=0.10, f0=0.06)
+stuff("lacquer_top", a="#c4161c", rough=0.10, f0=0.06)  # both faces of the body: another film prints something on them
 stuff("plate", a="#f3efe4", rough=0.22, f0=0.05)
 stuff("maple", WOOD, "#d9a860", "#c08a45", rough=0.28, scale=0.05, bump=0.0, extra=0)
 stuff("rosewood", WOOD, "#3a2016", "#26140d", rough=0.4, scale=0.03, bump=0.0, extra=0)
@@ -57,7 +58,7 @@ def guitar(pic, g, lit=None, glow="led_on", tone=1.0):
     t.drum(0.060, 0.12, "lacquer", (0.172, -0.048, 0), axis=z, op=CUT, k=0.012)
     t.drum(0.060, 0.12, "lacquer", (-0.018, 0.166, 0), axis=z, op=CUT, k=0.03)
     t.drum(0.060, 0.12, "lacquer", (-0.040, -0.172, 0), axis=z, op=CUT, k=0.03)
-    t.box((1, 1, 0.046), "lacquer", op=COMMON, round=0.016, k=0.012)
+    t.box((1, 1, 0.046), "lacquer_top", op=COMMON, round=0.016, k=0.012)
     # The plate with pickups, knobs and bridge.
     t = new()
     t.drum(0.088, 0.02, "plate", (0.022, -0.020, 0.023), axis=z, round=0.002)
@@ -221,6 +222,14 @@ class Professor(Puppet):
         t.wire((-0.013, ey + 0.006, z + 0.004), (0, ey + 0.016, z + 0.010), (0.013, ey + 0.006, z + 0.004), 0.0036, "gold_wire", 0.0036)
         t.limb((ex + r * 1.16, ey + 0.010, z - 0.006), (a + 0.008, ey + 0.012, -0.01), 0.0036, 0.0036, "gold_wire", twin=True)
 
+    def sign(self, t):
+        """On his shirt: a bipolar transistor."""
+        t.ring(0.040, 0.0036, "print", axis=(0, 0, 1))
+        for p, q in (((-0.062, 0, 0), (-0.014, 0, 0)), ((-0.014, -0.022, 0), (-0.014, 0.022, 0)), ((-0.014, 0.010, 0), (0.018, 0.030, 0)), ((0.018, 0.030, 0), (0.018, 0.058, 0)),
+                     ((-0.014, -0.010, 0), (0.018, -0.030, 0)), ((0.018, -0.030, 0), (0.018, -0.058, 0))):
+            t.limb(p, q, 0.0036, 0.0036, "print")
+        t.cone(0.0095, 0.001, 0.016, "print", (0.009, -0.0245, 0.001), rot=along((0.85, -0.53, 0)))
+
     def dress(self):
         b, new = self.body, self.new
         # A black shirt with the sign of what he loves.
@@ -228,12 +237,7 @@ class Professor(Puppet):
         t.egg((0.158, 0.205, 0.118), "shirt_p", (0, 0.045, 0.006))
         t.egg((0.148, 0.15, 0.116), "shirt_p", (0, -0.120, 0.006), k=0.09)
         t.ring(0.060, 0.013, "shirt_p", (0, 0.232, 0.010), k=0.012)
-        t = new(self.waist * Place((0.0, 0.135, 0.121), turn(0, -9)))
-        t.ring(0.040, 0.0036, "print", axis=(0, 0, 1))
-        for p, q in (((-0.062, 0, 0), (-0.014, 0, 0)), ((-0.014, -0.022, 0), (-0.014, 0.022, 0)), ((-0.014, 0.010, 0), (0.018, 0.030, 0)), ((0.018, 0.030, 0), (0.018, 0.058, 0)),
-                     ((-0.014, -0.010, 0), (0.018, -0.030, 0)), ((0.018, -0.030, 0), (0.018, -0.058, 0))):
-            t.limb(p, q, 0.0036, 0.0036, "print")
-        t.cone(0.0095, 0.001, 0.016, "print", (0.009, -0.0245, 0.001), rot=along((0.85, -0.53, 0)))
+        self.sign(new(self.waist * Place((0.0, 0.135, 0.121), turn(0, -9))))
         t = new(self.neck)
         t.limb((0, -0.05, 0), (0, 0.08, 0.008), 0.058, 0.053, b.skin)
         # Tweed, open in front.

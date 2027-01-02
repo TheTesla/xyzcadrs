@@ -8,6 +8,7 @@ import functools
 import math
 import os
 import random
+import re
 import sys
 
 import numpy as np
@@ -94,30 +95,37 @@ def sheet(name, image, size, glow=0.0, rough=0.85):
 
 
 # -------------------------------------------------------- writing on maps
+@functools.lru_cache(None)
+def _drawn_by(c, name):
+    """The font for a letter: no handwriting here has every sign."""
+    if c in "µΩ–":
+        return "SourceSans3"
+    if c.isspace():                                     # as empty as a letter that is missing
+        return name
+    for n in (name, "SourceSans3", "EBGaramond"):
+        f = maps.font(n, 40)
+        if bytes(f.getmask(c)) != bytes(f.getmask("\uffff")):
+            return n
+    return name
+
+
 def formula(d, x, y, text, size, fill, name="PatrickHand", anchor="l"):
-    """Text with low letters: "U_{CE} = 5 V". Returns its width."""
-    parts = []
-    while text:
-        a, _, rest = text.partition("_{")
-        parts.append((a, False))
-        if not rest:
-            break
-        low, _, text = rest.partition("}")
-        parts.append((low, True))
+    """Text with low and high letters: "U_{CE} = 5 V", "e^{x}". Returns its
+    width."""
     runs = []
-    for s, low in parts:
-        for c in s:                                     # no handwriting here has a Greek letter
-            other = c in "µΩ–"
-            if runs and runs[-1][1:] == (low, other):
-                runs[-1] = (runs[-1][0] + c, low, other)
+    for whole, where, small in re.findall(r"([^_^]+)|([_^])\{([^}]*)\}", text):
+        for c in whole or small:
+            key = where, _drawn_by(c, name)
+            if runs and runs[-1][1:] == key:
+                runs[-1] = (runs[-1][0] + c, *key)
             else:
-                runs.append((c, low, other))
-    face = lambda low, other: maps.font("SourceSans3" if other else name, round(size * (0.66 if low else 1.0) * (0.9 if other else 1.0)))
-    wide = sum(face(low, other).getlength(s) for s, low, other in runs)
+                runs.append((c, *key))
+    face = lambda where, by: maps.font(by, round(size * (0.66 if where else 1.0) * (1.0 if by == name else 0.9)))
+    wide = sum(face(where, by).getlength(s) for s, where, by in runs)
     x -= wide * {"l": 0, "m": 0.5, "r": 1}[anchor]
-    for s, low, other in runs:
-        f = face(low, other)
-        d.text((x, y + (size * 0.20 if low else 0)), s, font=f, fill=fill, anchor="ls")
+    for s, where, by in runs:
+        f = face(where, by)
+        d.text((x, y + size * {"": 0, "_": 0.20, "^": -0.42}[where]), s, font=f, fill=fill, anchor="ls")
         x += f.getlength(s)
     return wide
 
@@ -227,9 +235,11 @@ def board_map(kind):
 
 # ------------------------------------------------------------- the board
 def frame(pic, kind="song"):
-    """The board and what hangs around it."""
+    """The board and what hangs around it. `kind` is one of the names in
+    `board_map`, or a name and a picture."""
     x, y, z = BOARD
-    name = sheet(f"slate_{kind}", board_map(kind), (BW, BH), rough=0.7)
+    kind, image = (kind, board_map(kind)) if isinstance(kind, str) else kind
+    name = sheet(f"slate_{kind}", image, (BW, BH), rough=0.7)
     pic.thing(Place((x, y, z - 0.02))).box((BW, BH, 0.04), name)
     t = pic.thing(Place((x, y, z - 0.01)))
     for s in (1, -1):
@@ -511,10 +521,14 @@ PLATE_KNOB = (0.155, 0.012)                             # on the front plate
 KNOB_TURN = 67.0
 
 
-def amplifier(pic, t, tone=1.0, p=AMPLIFIER, shake=0.0):
+def amplifier(pic, t, tone=1.0, p=AMPLIFIER, shake=0.0, plate=None, face=None, shows=None):
     """It is called "Kennlinie". Its needle shows the base-collector voltage,
-    its knob leads from the forward active region to saturation."""
-    ib, uce, ic, ube, ubc = score.state(t)
+    its knob leads from the forward active region to saturation. Other plates
+    need other numbers: `shows` is the needle and the knob, from -1 to 1, and
+    the lamp."""
+    if shows is None:
+        ib, uce, ic, ube, ubc = score.state(t)
+        shows = ubc / 0.62, knob(t, ib), "jewel" if ubc > 0.05 else "jewel_green" if ib > 1 else "jewel_off"
     new = lambda q=None: pic.thing(p if q is None else p * q, tone=tone)
     t0 = new()
     t0.box((1.10, 0.60, 0.40), "tolex", (0, 0.32, 0), round=0.03)
@@ -535,19 +549,19 @@ def amplifier(pic, t, tone=1.0, p=AMPLIFIER, shake=0.0):
     t0 = new(h)
     t0.box((1.10, 0.40, 0.36), "tolex", round=0.03)
     t0.box((1.03, 0.33, 0.06), "tolex", (0, 0, 0.18), op=CUT, round=0.01)
-    new(h * Place((0, 0, 0.160))).box((1.02, 0.32, 0.02), sheet("front_plate", front_plate(), (1.02, 0.32), rough=0.35))
+    new(h * Place((0, 0, 0.160))).box((1.02, 0.32, 0.02), sheet("front_plate", plate or front_plate(), (1.02, 0.32), rough=0.35))
     new(h * Place((0, 0.235, 0))).limb((-0.16, 0, 0), (0.16, 0, 0), 0.016, 0.016, "tolex")
     # Instrument
     m = h * Place((-0.285, 0.005, 0.172))
     t0 = new(m)
     t0.box((0.36, 0.26, 0.05), "bakelite", round=0.02)
     t0.box((0.30, 0.20, 0.06), "bakelite", (0, 0, 0.025), op=CUT, round=0.008)
-    new(m * Place((0, 0, 0.004))).box((0.30, 0.20, 0.008), sheet("dial", dial(), (0.30, 0.20), glow=0.55))
-    a = clamp(ubc / 0.62, -1.06, 1.06) * 47
+    new(m * Place((0, 0, 0.004))).box((0.30, 0.20, 0.008), sheet("dial", face or dial(), (0.30, 0.20), glow=0.55))
+    a = clamp(shows[0], -1.06, 1.06) * 47
     new(m * Place((0, -0.102, 0.013), turn(0, 0, -a))).limb((0, 0.018, 0), (0, 0.172, 0), 0.0032, 0.0014, "needle")
     new(m).box((0.30, 0.030, 0.03), "bakelite", (0, -0.098, 0.014), round=0.006)
     # Knob
-    k = h * Place((PLATE_KNOB[0], PLATE_KNOB[1], 0.170), turn(0, 0, -clamp(knob(t, ib), -1, 1) * KNOB_TURN))
+    k = h * Place((PLATE_KNOB[0], PLATE_KNOB[1], 0.170), turn(0, 0, -clamp(shows[1], -1, 1) * KNOB_TURN))
     t0 = new(k)
     t0.cone(0.078, 0.068, 0.05, "bakelite", (0, 0, 0.025), axis=(0, 0, 1), round=0.008)
     for i in range(16):
@@ -555,7 +569,7 @@ def amplifier(pic, t, tone=1.0, p=AMPLIFIER, shake=0.0):
         t0.limb((0.083 * math.sin(q), 0.083 * math.cos(q), 0), (0.073 * math.sin(q), 0.073 * math.cos(q), 0.06), 0.006, 0.006, "bakelite", op=CUT, k=0.002)
     new(k).box((0.011, 0.056, 0.006), "chalk", (0, 0.042, 0.051), round=0.002)
     # Lamp and tubes
-    new(h).ball(0.018, "jewel" if ubc > 0.05 else "jewel_green" if ib > 1 else "jewel_off", (0.455, 0.105, 0.176))
+    new(h).ball(0.018, shows[2], (0.455, 0.105, 0.176))
     return p * h
 
 
@@ -625,31 +639,30 @@ def wave(t):
     return lambda x: transistor.amplify(big * (np.sin(math.tau * x) + 0.25 * np.sin(2 * math.tau * x + 0.6)))
 
 
-def scope(pic, t, tone=1.0, p=SCOPE, fine=1):
-    """An oscilloscope with two traces that come from the same transistor."""
+def scope(pic, t, tone=1.0, p=SCOPE, fine=1, grid=None, traces=None):
+    """An oscilloscope with two traces that come from the same transistor, or
+    with others: (x from 0 to 2, y from -1 to 1, material)."""
     new = lambda q=None: pic.thing(p if q is None else p * q, tone=tone)
     t0 = new()
     t0.box((0.52, 0.36, 0.30), "case_s", (0, 0.19, 0), round=0.02)
     t0.box((0.33, 0.27, 0.04), "case_s", (-0.055, 0.19, 0.15), op=CUT, round=0.01)
-    new(SCREEN * Place((0, 0, -0.022))).box((0.30, 0.24, 0.006), sheet("raster", raster(), (0.30, 0.24), glow=0.9, rough=0.1))
+    new(SCREEN * Place((0, 0, -0.022))).box((0.30, 0.24, 0.006), sheet("raster", grid or raster(), (0.30, 0.24), glow=0.9, rough=0.1))
     t0 = new()
     for i, (x, y) in enumerate(((0.165, 0.30), (0.225, 0.30), (0.165, 0.22), (0.225, 0.22), (0.165, 0.14), (0.225, 0.14))):
         t0.drum(0.020, 0.03, "bakelite", (x, y, 0.160), axis=(0, 0, 1), round=0.004)
     for x in (0.16, 0.20, 0.24):
         t0.drum(0.011, 0.025, "alu", (x, 0.065, 0.158), axis=(0, 0, 1))
-    f = wave(t)
-    n = 44 * fine
-    x = np.linspace(0, 2, n + 1)
-    uce, ubc = f(x + 0.0)
-    zero = 0.0
-    up = lambda u: zero + u * 0.0195
     t0 = new(SCREEN * Place((0, 0, -0.016)))
-    t0.limb((-0.148, zero, 0), (0.148, zero, 0), 0.0008, 0.0008, "zero_line")
-    for u, m in ((uce, "trace_y"), (ubc, "trace_b")):
-        y = up(u)
+    t0.limb((-0.148, 0, 0), (0.148, 0, 0), 0.0008, 0.0008, "zero_line")
+    if traces is None:
+        x = np.linspace(0, 2, 44 * fine + 1)
+        uce, ubc = wave(t)(x)
+        traces = (x, uce * 0.0195 / 0.118, "trace_y"), (x, ubc * 0.0195 / 0.118, "trace_b")
+    for x, y, m in traces:
         t0 = new(SCREEN * Place((0, 0, -0.015)))
-        for i in range(n):
-            t0.limb((-0.148 + 0.148 * x[i], y[i], 0), (-0.148 + 0.148 * x[i + 1], y[i + 1], 0), 0.0021, 0.0021, m)
+        x, y = np.asarray(x) * 0.148 - 0.148, np.clip(y, -1, 1) * 0.118
+        for i in range(len(x) - 1):
+            t0.limb((x[i], y[i], 0), (x[i + 1], y[i + 1], 0), 0.0021, 0.0021, m)
 
 
 stuff("case_s", a="#c9cdc8", rough=0.45, clay=0.0006)

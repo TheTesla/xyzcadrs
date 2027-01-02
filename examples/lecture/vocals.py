@@ -130,7 +130,6 @@ def song_of(file):
 
 
 def main(folder):
-    import film                                         # noqa: F401  puts the stage on the path
     choice = json.load(open(f"{folder}/choice.json"))
     if os.path.exists(f"{folder}/chosen.json"):
         CHOSEN.update({k: [f"{folder}/takes/{n}.wav" for n in v] for k, v in json.load(open(f"{folder}/chosen.json")).items()})

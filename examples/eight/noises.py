@@ -6,6 +6,7 @@ cracks, cloth and breath are shaped noise.
 """
 
 import math
+import threading
 import zlib
 
 import numpy as np
@@ -13,8 +14,24 @@ from scipy.signal import butter, lfilter, sosfilt
 
 SR = 48000
 TAU = 2 * math.pi
-rng = np.random.default_rng(8)
 KINDS = {}
+
+
+class Dice(threading.local):
+    """Random numbers. Every thread has its own: whoever mixes two films at the
+    same time still hears the same noises every time."""
+
+    def __init__(self):
+        self.start()
+
+    def start(self, name="", seed=8):
+        self.now = np.random.default_rng([zlib.crc32(name.encode()), seed])
+
+    def __getattr__(self, what):
+        return getattr(self.now, what)
+
+
+rng = Dice()
 
 
 def sound(level):
@@ -498,9 +515,8 @@ def loudness(x):
 
 def make(name, seed=0, **o):
     """The noise `name`, as loud as it should be; every seed a little different."""
-    global rng
     f, level = KINDS[name]
-    rng = np.random.default_rng([zlib.crc32(name.encode()), seed])
+    rng.start(name, seed)
     x = f(**o)
     x = x - np.mean(x)
     n = min(len(x) // 4, 96)

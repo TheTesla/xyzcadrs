@@ -23,7 +23,7 @@ import score
 import song
 from people import CLASS, Professor, Student
 from puppets import Pose
-from score import BEAT, LINE, LOUD, ease as soft, section, word
+from score import BEAT, LINE, ease as soft, section, word
 from song import BAR, EIGHTH, START, at
 from stage import *
 

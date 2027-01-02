@@ -268,7 +268,6 @@ def clean(seed=3):
 
 
 # The lead guitar: where, what, how. "~" trembles, "^" is pulled up to pitch.
-MELODY = song.HOOK.replace("um!/A3/2", "um!/A3/3")
 SOLO = ("A4^~/6 C#5/1 E5/1 F#5^~/5 E5/1 C#5/1 B4/1 A4/.5 B4/.5 C#5/.5 E5/.5 F#5/.5 E5/.5 C#5/.5 B4/.5 A4/.5 B4/.5 C#5/.5 E5/.5 F#5/.5 A5/.5 F#5/.5 E5/.5 "
         "A5^~/3 F#5/1 A5/3 B5/1 C#6^~/6 B5/1 A5/1 B5/.5 G#5/.5 E5/.5 G#5/.5 B5/.5 C#6/.5 B5/.5 G#5/.5 E5/.5 G#5/.5 B5/.5 E6/.5 D#6/.5 B5/.5 G#5/.5 B5/.5 "
         "C#6/.5 A5/.5 F#5/.5 A5/.5 C#6/.5 A5/.5 F#5/.5 A5/.5 C#6/.5 E6/.5 C#6/.5 A5/.5 E6/.5 F#6/.5 E6/.5 C#6/.5 E6^~/4")
@@ -281,7 +280,7 @@ def lead_notes():
     def hook(s, first, part, up, loud):
         for n in part:
             out.append((at(s, first + n.at), n.pitch + up, n.len * EIGHTH * 0.97, n.len >= 2, n.len >= 3 and loud, loud))
-    tune = song.notes(MELODY)
+    tune = song.notes(song.HOOK.replace("um!/A3/2", "um!/A3/3"))
     one, two = [n for n in tune if n.at < 16], [n for n in tune if n.at >= 16]
     hook("riff", 0, tune, 12, True)
     hook("lab", 16, one, 12, False)

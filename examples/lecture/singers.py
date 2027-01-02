@@ -27,7 +27,7 @@ import voices
 GERMAN = voices.GERMAN
 PROF = "A fifty-five-year-old German man with a warm, powerful, slightly raspy baritone voice, a charismatic, humorous university professor." + GERMAN
 LOUD = " Chanting and singing loudly with a crowd of friends, every vowel stretched long, happy, every syllable clear, like the chorus of a rock anthem."
-HOOK = song.TAKES["hook"][1]
+HOOK = "Zwischen aktiv normal und Sättigung kehrt sich die Basis-Kollektor-Spannung um!"
 MORNING = "Guten Morgen, meine Damen und Herren! Heute geht es um den Transistor, und ich verspreche Ihnen: Danach vergessen Sie ihn nie wieder."
 TRICK = ("Ein kleiner Strom macht einen großen Strom, und das ist schon der ganze Trick! Dreh ihn auf und dreh ihn zu, "
          "und gleich versteht ihn jeder hier, auch du!")
@@ -39,6 +39,12 @@ CAST = {
 CLASS = {"f1": "A lively twenty-two-year-old German woman with a bright, clear voice.", "f2": "A twenty-year-old German woman with a warm, full voice.",
          "f3": "A cheeky nineteen-year-old German woman with a slightly husky voice.", "m1": "A twenty-two-year-old German man with a friendly tenor voice.",
          "m2": "A twenty-four-year-old German man with a deep, relaxed voice.", "m3": "A shy nineteen-year-old German man with a thin, high voice."}
+# How voices that are invented anew for every line say it: shouts of many, one
+# who asks, a choir, and the professor when he whispers.
+ANEW = {"crowd": (2, " Shouting loudly and happily together with a crowd in a stadium, every syllable clear."),
+        "student": (2, " Asking a curious, slightly cheeky question across a lecture hall, clear, loud enough."),
+        "choir": (3, LOUD), "hush": (6, " Whispering very quietly and mysteriously, without any voice, only breath, every word clear.")}
+MOODS = {"no": " Shouting in disbelief, loud, outraged, funny.", "oh": " Amazed, disappointed and impressed at once, a long drawn out sound.", **getattr(song, "MOODS", {})}
 
 
 def cast(folder):
@@ -80,14 +86,10 @@ def record(folder, *what):
         del m
     jobs = []
     for i, (how, text) in song.TAKES.items():
-        if how in ("crowd", "student") and (not what or i in what):
-            for n, who in CLASS.items():
-                if how == "crowd":
-                    say = who + GERMAN + {"no": " Shouting in disbelief, loud, outraged, funny.", "oh": " Amazed, disappointed and impressed at once, a long drawn out sound."}.get(
-                        i, " Shouting loudly and happily together with a crowd in a stadium, every syllable clear.")
-                else:
-                    say = who + GERMAN + " Asking a curious, slightly cheeky question across a lecture hall, clear, loud enough."
-                jobs += [(f"{folder}/takes/{i}_{n}{k}.wav", text, say) for k in range(2)]
+        if how in ANEW and (not what or i in what):
+            takes, mood = ANEW[how]
+            jobs += [(f"{folder}/takes/{i}_{n}{k}.wav", text, who + GERMAN * (how != "hush") + MOODS.get(i, mood))
+                     for n, who in ({"hush": PROF} if how == "hush" else CLASS).items() for k in range(takes)]
     if any(not os.path.exists(j[0]) for j in jobs):
         torch, m = voices.model("VoiceDesign")
         torch.manual_seed(5)
@@ -98,6 +100,11 @@ def record(folder, *what):
 LETTERS = {c: i + 1 for i, c in enumerate("abcdefghijklmnopqrstuvwxyz")}
 LETTERS.update({"ß": 27, "ä": 28, "ö": 29, "ü": 30, "|": 0})
 BLANK, VOWELS, STEP = 32, "aeiouäöüy", 0.005
+
+
+def take_of(path):
+    """What is spoken in a recording: its name ends with who and how often."""
+    return os.path.basename(path).rsplit("_", 1)[0]
 
 
 def letters(folder, part=0, parts=1):
@@ -117,7 +124,7 @@ def letters(folder, part=0, parts=1):
     with torch.inference_mode():
         for p in sorted(glob(f"{folder}/takes/*.wav"))[int(part)::int(parts)]:
             q = p[:-4] + ".npy"
-            if os.path.exists(q) or song.TAKES[os.path.basename(p).split("_")[0]][0] in ("talk", "student"):
+            if os.path.exists(q) or song.TAKES[take_of(p)][0] in ("talk", "student", "hush"):
                 continue
             x, sr = voices.load(p)
             x = torchaudio.functional.resample(torch.tensor(x, dtype=torch.float32), sr, 16000)
@@ -314,7 +321,7 @@ def flowing(take, S, notes, T, near=0.035, even=0.16):
     return list(t), spans, list(V(np.interp(fine, dst, u))), list(fine), begin
 
 
-def sing(take, notes, up=0, lead=0.3, talk=0.0, tremble=0.28, formant=0.12, late=0.0, off=0.0, skip=0, dark_u=0.20, own=False, flow=False):
+def sing(take, notes, up=0, lead=0.3, talk=0.0, tremble=0.28, formant=0.12, late=0.0, off=0.0, skip=0, dark_u=0.20, close=0.0, own=False, flow=False):
     """`take` on the melody of `notes`; returns sound that begins `lead`
     seconds before the first note. `talk`: how much of the speech melody
     stays. Vowels start on the beat, consonants come before it. `skip`: the
@@ -355,15 +362,16 @@ def sing(take, notes, up=0, lead=0.3, talk=0.0, tremble=0.28, formant=0.12, late
     j = np.clip(b.astype(int), 0, sp.shape[1] - 2)
     v = np.clip(b - j, 0, 1)
     sp = sp[:, j] * (1 - v) + sp[:, j + 1] * v
-    dark = np.zeros(len(now))
-    for n, (t, e, z) in zip(notes, spans):
-        w = n.sound.strip("bcdfghjklmnpqrstvwxz")
-        if w[:1] == "u":
-            dark += np.clip((now - t + 0.03) / 0.04, 0, 1) * np.clip((e + 0.02 - now) / 0.04, 0, 1) * min(1, (e - t) / 0.22)
+    # High notes open the vowels that are closed: an U is heard as an O, and
+    # "Millivolt" as "Melliwalt". So their lowest formants go down a little.
     hz = np.arange(sp.shape[1]) * take.sr / 2 / (sp.shape[1] - 1)
-    for i in np.flatnonzero(dark > 0.02):
-        k = 1 - dark_u * min(dark[i], 1)
-        sp[i] = np.interp(hz, np.interp(hz, [0, 1500, 2600, hz[-1]], [0, 1500 * k, 2600 - 1100 * (1 - k) * 0.35, hz[-1]]), sp[i])
+    for v, much, shortest, old, new in (("u", dark_u, 0.22, (1500, 2600), lambda k: (1500 * k, 2600 - 1100 * (1 - k) * 0.35)), ("o", close, 0.10, (1100, 2200), lambda k: (1100 * k, 2200)), ("i", close, 0.10, (700, 1600), lambda k: (700 * k, 1600))):
+        dark = np.zeros(len(now))
+        for n, (t, e, z) in zip(notes, spans):
+            if n.sound.strip("bcdfghjklmnpqrstvwxz")[:1] == v:
+                dark += np.clip((now - t + 0.03) / 0.04, 0, 1) * np.clip((e + 0.02 - now) / 0.04, 0, 1) * min(1, (e - t) / shortest)
+        for i in np.flatnonzero(dark * much > 0.004):
+            sp[i] = np.interp(hz, np.interp(hz, [0, *old, hz[-1]], [0, *new(1 - much * min(dark[i], 1)), hz[-1]]), sp[i])
     y = pyworld.synthesize(f, np.ascontiguousarray(np.exp(sp)), np.ascontiguousarray(np.clip(ap, 0, 1)), take.sr, STEP * 1000)
     # Consonants without a voice are not made again, but taken from the
     # recording in pieces of 20 ms: a T stays a T.
@@ -422,7 +430,9 @@ def octave(take, notes):
 
 
 # Lines whose words come through better when they flow, as the letters say.
-FLOWING = ("ask1", "count", "plus", "v1", "v2", "w2", "w3")
+FLOWING = getattr(song, "FLOWING", ("ask1", "count", "plus", "v1", "v2", "w2", "w3"))
+# How much lower the lowest formants of I and O get, if that helps.
+CLOSE = getattr(song, "CLOSE", {})
 
 
 def manner(take):
@@ -430,7 +440,7 @@ def manner(take):
     how = dict(rap=dict(talk=0.45, tremble=0.12), crowd=dict(flow=True, own=True)).get(song.TAKES[take][0], {})
     if take in FLOWING:
         how = {**dict(talk=0.3, tremble=0.15), **how, "flow": True}
-    return how
+    return {**how, "close": CLOSE.get(take, CLOSE.get("", 0.0))}
 
 
 def _try(job):
@@ -459,7 +469,7 @@ def sing_all(folder, *what):
     os.makedirs(out, exist_ok=True)
     jobs = []
     for i, (how, text) in song.TAKES.items():
-        if how in ("sing", "rap", "crowd") and (not what or i in what) and any(x.take == i and x.notes for x in song.LINES):
+        if how in ("sing", "rap", "crowd", "choir") and (not what or i in what) and any(x.take == i and x.notes for x in song.LINES):
             jobs += [(p, i, out) for p in sorted(glob(f"{folder}/takes/{i}_*.wav")) if os.path.exists(p[:-4] + ".npy")]
     if not what or "hook" in what:
         jobs += [(p, "hook", out) for p in sorted(glob(f"{folder}/cast/s_*.wav"))]
